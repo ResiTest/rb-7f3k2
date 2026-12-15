@@ -58,7 +58,8 @@ legend{font-family:Outfit,sans-serif;font-weight:600;font-size:16px;padding:0 6p
 .item{border:1px solid var(--line);border-radius:8px;padding:10px;display:grid;gap:8px;background:var(--panel)}
 .item header{display:flex;justify-content:space-between;align-items:center;gap:8px;font-weight:600}
 .item header button{min-height:36px;padding:0 10px;font-size:14px}
-.row{display:flex;gap:8px;flex-wrap:wrap}.row button{flex:1}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.aibox{border:1px solid var(--sky);border-radius:8px;padding:10px;display:grid;gap:8px;background:var(--bg)}.row button{flex:1}
 #presets{display:flex;gap:8px;flex-wrap:wrap}#presets button{font-size:14px;min-height:40px;padding:0 10px}
 #planbox{position:sticky;top:12px;align-self:start}
 #sheet{background:#fff;color:#10223a;border:1px solid var(--line);border-radius:10px;overflow:hidden}
@@ -720,14 +721,14 @@ async function readSurvey(file) {
     const cl = cleanLines(segs, L.rects, c.t.items, L.vp, W);
     const total = cl.segs.reduce((s, q) => s + Math.hypot(q.x2 - q.x1, q.y2 - q.y1), 0);
     if (!cl.segs.length) continue;
-    drawings.push({p: c.p, page: c.page, vp: L.vp, segs: cl.segs, rects: cl.rects, total, raster: !!img, canvas, title: (/Project Drawing, Page '([^']*)'/.exec(c.t.s) || [])[1] || ('Page ' + c.p)});
+    drawings.push({p: c.p, page: c.page, vp: L.vp, segs: cl.segs, rects: cl.rects, total, raster: !!img, canvas, box: img ? {x0: img.x0, y0: img.y0, x1: img.x1, y1: img.y1} : {x0: 0, y0: 0, x1: L.w, y1: L.h}, title: (/Project Drawing, Page '([^']*)'/.exec(c.t.s) || [])[1] || ('Page ' + c.p)});
   }
   drawings.sort((a, b) => b.total - a.total);
   const sections = parseSections(all);
   const ni = all.search(/Project (Summary|Notes)/), notes = ni >= 0 ? all.slice(ni, ni + 2500) : '';
   const shared = /(shared|communal|sewerage undertaker|water ?board|thames water|neighbour)/i.test(notes + sections.map(s => s.comments).join(' '));
   const name = (/Project Name:\s*(.+)/.exec(all) || [])[1] || (/Site Add?ress\s+(.+)/.exec(all) || [])[1] || file.name.replace(/\.pdf$/i, '');
-  return {doc, drawings, sections, shared, name: name.trim().slice(0, 80)};
+  return {doc, drawings, sections, shared, notes, name: name.trim().slice(0, 80)};
 }
 
 async function renderDrawing(d) {
@@ -750,12 +751,14 @@ function surveyItems() {
   for (const q of v.segs) {
     const [x1, y1] = svT(q.x1, q.y1), [x2, y2] = svT(q.x2, q.y2), u = v.cfg[q.use], sh = (q.use === 'foul' ? 'F' : 'S') + (q.use === 'foul' ? ++kF : ++kS);
     if (v.near && segPoly(x1, y1, x2, y2, poly) > 5000) continue;
-    dr.push({type: u.type, dia: u.dia, x1, y1, x2, y2, i1: u.depth, i2: u.depth, survey: true, use: q.use, name: `surveyed run ${sh}`, label: `Run ${sh}`, short: sh});
+    const dep = q.depth || u.depth;
+    dr.push({type: q.type || u.type, dia: q.dia || u.dia, x1, y1, x2, y2, i1: dep, i2: dep, survey: true, use: q.use, name: `surveyed run ${sh}`, label: `Run ${sh}`, short: sh});
   }
   for (const r of v.rects) {
     const [x, y] = svT(r.x, r.y), u = v.cfg[r.use || 'foul'], k = ++kC;
     if (v.near && segPoly(x, y, x, y, poly) > 5000) continue;
-    ch.push({type: u.type === 'public' ? 'public' : 'private', x, y, size: clamp(Math.max(r.w, r.h) * v.sc, 450, 1200), depth: u.depth, survey: true, name: `surveyed chamber ${k}`, label: `Survey MH ${k}`, short: `SMH${k}`});
+    const nm = r.name || `Survey MH ${k}`;
+    ch.push({type: (r.type || u.type) === 'public' ? 'public' : 'private', x, y, size: clamp(Math.max(r.w, r.h) * v.sc, 450, 1200), depth: r.depth || u.depth, survey: true, name: `surveyed chamber ${nm}`, label: nm, short: r.name || `SMH${k}`});
   }
   return {dr, ch};
 }
@@ -785,9 +788,21 @@ async function useDrawing(di) {
   S.survey = {name: res.name, di, pages: res.drawings.map(x => x.title), img, iw: Math.round(d.vp.width), ih: Math.round(d.vp.height),
     segs: d.segs.map(q => ({x1: Math.round(q.x1), y1: Math.round(q.y1), x2: Math.round(q.x2), y2: Math.round(q.y2), use: q.use})), rects: d.rects.map(r => ({x: Math.round(r.x), y: Math.round(r.y), w: r.w, h: r.h, use: r.use})),
     cx: (Math.min(...xs) + Math.max(...xs)) / 2, cy: (Math.min(...ys) + Math.max(...ys)) / 2, sc, tx: +S.span / 2, ty: Math.max(+S.left, +S.right) / 2, rot: 0,
-    on: true, show: true, near: true, op: .45, cfg, shared: res.shared, scaleFrom: secMax ? 'the longest surveyed section' : 'an assumed 1:100 drawing',
+    box: d.box, notes: (res.notes || '').slice(0, 2000), on: true, show: true, near: true, op: .45, cfg, shared: res.shared, scaleFrom: secMax ? 'the longest surveyed section' : 'an assumed 1:100 drawing',
     sections: secs.map(s => ({up: s.up, dn: s.dn, len: s.len, dia: s.dia, use: s.use, dUp: s.dUp, dDn: s.dDn}))};
   drawSurvey(); run();
+}
+function aiBlock(v) {
+  const ai = v.ai, saved = !!getKey();
+  return `<div class="aibox"><strong>AI reading</strong>
+  <p class="hint">Claude reads the drawing and the section table: it drops arrows and symbols traced by mistake, adds missed runs, names the chambers, finds the house walls and works out the scale.</p>
+  ${SAMPLE ? '<p class="hint">Runs on your Claude account.</p>' : `<div class="two"><div><label for="aiKey">Anthropic API key</label><input id="aiKey" type="password" autocomplete="off" placeholder="${saved ? 'Saved in this browser' : 'sk-ant-…'}"></div><div><label for="aiModel">Model</label><select id="aiModel"><option value="claude-opus-5-5">Claude Opus 5.5 (most accurate)</option><option value="claude-sonnet-5-5">Claude Sonnet 5.5 (faster)</option></select></div></div>
+  <p class="hint">The key is kept only in this browser and sent only to Anthropic. Use a key from a separate workspace with a spending limit.${saved ? ' <button type="button" data-sv="aikx" style="min-height:32px;font-size:13px">Forget key</button>' : ''}</p>`}
+  <button type="button" id="aiGo" data-sv="ai">${ai ? 'Read again with AI' : 'Read survey with AI'}</button>
+  <p class="hint" id="aiMsg" aria-live="polite"></p>
+  ${ai ? `${ai.summary ? `<p class="hint">${esc(ai.summary)}</p>` : ''}${ai.warnings.length ? `<ul class="hint" style="margin:0;padding-left:18px">${ai.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
+  ${ai.walls.length ? `<div class="two"><div><label for="aiWall">Base is against</label><select id="aiWall">${ai.walls.map((w, i) => `<option value="${i}"${i === ai.wall ? ' selected' : ''}>${esc(w.name)} wall</option>`).join('')}</select></div><div><label for="aiOff">Base left edge from wall's left end (mm)</label><input id="aiOff" type="number" step="50" value="${+ai.offset || 0}"></div></div><p class="hint">Left end as seen standing outside, facing that wall. Drag the purple handles to fine-tune.</p>` : '<p class="hint">No house wall found: line the drawing up by hand.</p>'}` : ''}
+  </div>`;
 }
 function drawSurvey() {
   const v = S.survey, box = $('svPanel');
@@ -798,6 +813,7 @@ function drawSurvey() {
   box.innerHTML = `<div class="item">
   <header>${esc(v.name)}<button type="button" id="svDel">Remove</button></header>
   ${SV && SV.res.drawings.length > 1 ? `<div><label for="svPage">Drawing</label><select id="svPage">${v.pages.map((t, i) => `<option value="${i}"${i === v.di ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></div>` : ''}
+  ${aiBlock(v)}
   <p class="hint">Traced ${nF} foul and ${nS} surface run${nS === 1 ? '' : 's'}${v.rects.length ? ` and ${v.rects.length} chamber${v.rects.length > 1 ? 's' : ''}` : ''}. Scale estimated from ${esc(v.scaleFrom)}: line the drawing up with the base and check the scale.</p>
   <label class="chk"><input type="checkbox" id="svOn"${v.on ? ' checked' : ''}>Use surveyed runs in the design</label>
   <label class="chk"><input type="checkbox" id="svShow"${v.show ? ' checked' : ''}>Show survey drawing under the plan</label>
@@ -810,6 +826,161 @@ function drawSurvey() {
   ${cfgRow('foul')}${cfgRow('surface')}
   ${v.sections.length ? `<details><summary>${v.sections.length} surveyed sections</summary><div class="scroll"><table style="font-size:13px"><tr><th>From → to</th><th>Use</th><th>Ø</th><th>Length</th><th>Depths</th></tr>${v.sections.map(s => `<tr><td>${esc(s.up)} → ${esc(s.dn)}</td><td>${esc(s.use || '–')}</td><td>${s.dia || '–'}</td><td>${s.len ?? '–'} m</td><td>${[s.dUp, s.dDn].filter(x => x).map(x => x.toFixed(2)).join(' / ') || '–'}</td></tr>`).join('')}</table></div></details>` : ''}
   </div>`;
+}
+
+// ---------- AI reading of the survey drawing ----------
+// Claude looks at the drawing (with our traced runs numbered on a copy and a pixel grid),
+// the survey's section table and notes, and returns which traces are real pipes, any it missed,
+// chambers, the house walls and the scale. Works with an Anthropic API key (any host, incl. GitHub)
+// or, inside Claude, on the viewer's own account.
+let SAMPLE = null;
+(async () => { try { if (window.claude && window.claude.use) { SAMPLE = await window.claude.use('sample'); if (SAMPLE) drawSurvey(); } } catch (e) {} })();
+const AI_KEY = 'basecalc-ai-key';
+const getKey = () => { try { return localStorage.getItem(AI_KEY) || ''; } catch (e) { return ''; } };
+const setKey = k => { try { k ? localStorage.setItem(AI_KEY, k) : localStorage.removeItem(AI_KEY); } catch (e) {} };
+
+async function aiImages() {
+  const v = S.survey, img = new Image(); img.src = v.img; await img.decode();
+  const b = v.box || {x0: 0, y0: 0, x1: v.iw, y1: v.ih};
+  const w0 = b.x1 - b.x0, h0 = b.y1 - b.y0, k = Math.min(1, 1500 / Math.max(w0, h0));
+  const W = Math.round(w0 * k), H = Math.round(h0 * k);
+  const mk = annotate => {
+    const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+    x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
+    x.drawImage(img, b.x0, b.y0, w0, h0, 0, 0, W, H);
+    x.strokeStyle = 'rgba(0,150,60,.35)'; x.lineWidth = 1; x.fillStyle = 'rgba(0,120,50,.9)'; x.font = '11px sans-serif';
+    for (let g = 0; g <= Math.max(W, H); g += 100) {
+      if (g <= W) { x.beginPath(); x.moveTo(g, 0); x.lineTo(g, H); x.stroke(); x.fillText(String(g), g + 2, 11); }
+      if (g <= H) { x.beginPath(); x.moveTo(0, g); x.lineTo(W, g); x.stroke(); x.fillText(String(g), 2, g - 2 || 11); }
+    }
+    if (annotate) v.segs.forEach((q, i) => {
+      const ax = (q.x1 - b.x0) * k, ay = (q.y1 - b.y0) * k, bx = (q.x2 - b.x0) * k, by = (q.y2 - b.y0) * k;
+      x.strokeStyle = q.use === 'foul' ? 'rgba(255,0,200,.8)' : 'rgba(0,200,255,.9)'; x.lineWidth = 3;
+      x.beginPath(); x.moveTo(ax, ay); x.lineTo(bx, by); x.stroke();
+      const mx = (ax + bx) / 2, my = (ay + by) / 2, t = String(i);
+      x.font = 'bold 13px sans-serif'; const tw = x.measureText(t).width + 6;
+      x.fillStyle = '#000'; x.fillRect(mx - tw / 2, my - 9, tw, 17); x.fillStyle = '#fff'; x.fillText(t, mx - tw / 2 + 3, my + 4);
+    });
+    return c;
+  };
+  const toB64 = c => c.toDataURL('image/jpeg', .85).split(',')[1];
+  const clean = mk(false), ann = mk(true);
+  const blob = c => new Promise(r => c.toBlob(r, 'image/jpeg', .85));
+  return {k, b, W, H, b64: [toB64(clean), toB64(ann)], blobs: [await blob(clean), await blob(ann)]};
+}
+
+function aiPrompt(I) {
+  const v = S.survey, b = I.b, k = I.k;
+  const segs = v.segs.map((q, i) => `${i}: ${q.use} line from (${Math.round((q.x1 - b.x0) * k)},${Math.round((q.y1 - b.y0) * k)}) to (${Math.round((q.x2 - b.x0) * k)},${Math.round((q.y2 - b.y0) * k)})`).join('\n');
+  const secs = (v.sections || []).map(s => `${s.up} -> ${s.dn}: ${s.len ?? '?'} m, ${s.dia || '?'} mm, ${s.use || 'use?'}, depths ${s.dUp ?? '?'} / ${s.dDn ?? '?'} m`).join('\n') || '(no section table in this survey)';
+  return `You are reading a UK drainage CCTV survey drawing for a residential extension designer. Two images of the same drawing are attached, both ${I.W} x ${I.H} px with a green pixel grid every 100 px: image 1 is clean; image 2 also shows automatically traced coloured lines, each with a numbered black tag (magenta = traced from red, cyan = traced from blue).
+
+How these drawings work:
+- The existing house and garden are plain black line drawing (walls, boundaries, labels such as "Back Garden", "Front Garden", road names, "No 65").
+- Red lines are foul drains, blue lines surface water. Arrows show flow direction. Squares are manholes or inspection chambers (MH1, MH2), circles are gullies (G), soil vent pipes (SVP) or rainwater pipes (RWP). Dashed or dotted lines are unconfirmed routes.
+- Drawings are usually NOT to scale. The section table below gives the true surveyed lengths between nodes: use it to work out the scale.
+- The extension will be built against the REAR wall of the house (the wall facing the back garden, away from the road) in most cases; a side extension is the second most likely. Drainage near the rear and the side matters most.
+- Shared or communal drains, and anything serving more than one property, count as public sewers. Lines beyond the property boundary or "to sewer in road" are public.
+
+Survey: ${v.name}
+Notes from the report: ${(v.notes || '').slice(0, 1500).replace(/\s+/g, ' ')}
+Surveyed sections:
+${secs}
+
+Traced lines (coordinates in image px):
+${segs || '(none traced)'}
+
+Tasks:
+1. For every traced line say whether it is really part of a drain run (keep) or not (an arrowhead, label, symbol, dimension line, key/legend sample, logo, wall in a reddish colour). For kept lines give use (foul/surface/combined), ownership (private / lateral = public lateral drain / public = public sewer), the surveyed section it belongs to if you can tell, pipe diameter and invert depth in mm from the section table (interpolate depths along the run; use the nearest manhole depth if only one is known; null if unknown).
+2. Add any drain runs visible in the drawing that the tracing missed (including dashed unconfirmed routes), as polylines in image px.
+3. List manholes and inspection chambers: name, centre in image px, invert depth (mm, from the table where possible), ownership.
+4. Find the house walls an extension could go against: the rear wall (including the rear wall of a side return or outrigger), and the side walls if shown, named for example "rear", "rear of side return", "left side", "right side" as seen from the back garden. For each wall give its two end points in image px, and one point just outside that wall in the open space where an extension against it would be built (the garden or side passage). Name the end points so that "a" is the end on your LEFT when standing in that outside space looking at the wall, and "b" the end on your right. Also give one point well inside the house.
+5. Give the drawing scale in px per metre, matching drawn lengths of runs between nodes to the surveyed section lengths (or using any dimension annotations), and say how you got it.
+
+Reply with only this JSON:
+{"scale":{"px_per_m":number,"method":string},"walls":[{"name":string,"a":[x,y],"b":[x,y],"outside":[x,y]}],"house_point":[x,y],"segments":[{"id":number,"keep":boolean,"use":"foul"|"surface"|"combined","ownership":"private"|"lateral"|"public","section":string|null,"dia_mm":number|null,"invert_mm":number|null}],"extra_runs":[{"points":[[x,y],[x,y]],"use":"foul"|"surface"|"combined","ownership":"private"|"lateral"|"public","section":string|null,"dia_mm":number|null,"invert_mm":number|null,"confidence":"low"|"medium"|"high"}],"chambers":[{"name":string,"at":[x,y],"invert_mm":number|null,"ownership":"private"|"lateral"|"public"}],"warnings":[string],"summary":string}`;
+}
+
+function parseJsonLoose(t) {
+  try { return JSON.parse(t); } catch (e) {}
+  const f = /```(?:json)?\s*([\s\S]*?)```/.exec(t); if (f) { try { return JSON.parse(f[1]); } catch (e) {} }
+  const a = t.indexOf('{'), z = t.lastIndexOf('}'); if (a >= 0 && z > a) return JSON.parse(t.slice(a, z + 1));
+  throw new Error('The reply was not readable JSON.');
+}
+
+async function aiRead() {
+  const v = S.survey; if (!v) return;
+  const msg = $('aiMsg'), btn = $('aiGo');
+  const model = ($('aiModel') && $('aiModel').value) || 'claude-opus-5-5';
+  btn.disabled = true; msg.textContent = 'Preparing the drawing…';
+  try {
+    const I = await aiImages(), prompt = aiPrompt(I);
+    let out;
+    if (SAMPLE) {
+      msg.textContent = 'Claude is reading the survey (this can take a minute)…';
+      out = await SAMPLE.json(prompt, {images: I.blobs, modelTier: 'complex', cache: false});
+    } else {
+      const key = getKey(); if (!key) { msg.textContent = 'Enter an Anthropic API key first.'; return; }
+      msg.textContent = 'Claude is reading the survey (this can take a minute)…';
+      const r = await fetch('https://api.anthropic.com/v1/messages', {method: 'POST', headers: {'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json', 'anthropic-dangerous-direct-browser-access': 'true'},
+        body: JSON.stringify({model, max_tokens: 12000, messages: [{role: 'user', content: [
+          {type: 'image', source: {type: 'base64', media_type: 'image/jpeg', data: I.b64[0]}},
+          {type: 'image', source: {type: 'base64', media_type: 'image/jpeg', data: I.b64[1]}},
+          {type: 'text', text: prompt}]}]})});
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error ? `${j.error.type}: ${j.error.message}` : 'HTTP ' + r.status);
+      out = parseJsonLoose((j.content || []).filter(c => c.type === 'text').map(c => c.text).join('\n'));
+    }
+    aiApply(out, I, model);
+    msg.textContent = 'Done. Check the runs and the wall line on the plan.';
+  } catch (e) {
+    const c = e && e.code;
+    msg.textContent = c === 'not_granted' ? 'Claude access was not allowed for this page.' : c === 'rate_limited' ? 'Claude usage limit reached; try again later.' : 'AI reading failed: ' + (e && (e.message || e.code) || e);
+  } finally { btn.disabled = false; }
+}
+
+// Turn Claude's answer into survey runs, chambers and a placement on the base
+function aiApply(out, I, model) {
+  const v = S.survey, b = I.b, k = I.k;
+  const P = p => Array.isArray(p) && p.length >= 2 && isFinite(p[0]) && isFinite(p[1]) ? [b.x0 + p[0] / k, b.y0 + p[1] / k] : null;
+  const own = o => o === 'public' ? 'public' : o === 'lateral' ? 'lateral' : 'private';
+  const useOf = u => u === 'surface' ? 'surface' : 'foul';
+  const num = x => isFinite(x) && x > 0 ? +x : null;
+  const segs = [];
+  const segInfo = new Map((out.segments || []).map(s => [+s.id, s]));
+  v.segs.forEach((q, i) => {
+    const s = segInfo.get(i);
+    if (s && s.keep === false) return;
+    segs.push({...q, use: s ? useOf(s.use) : q.use, type: s ? own(s.ownership) : undefined, dia: s ? num(s.dia_mm) : null, depth: s ? num(s.invert_mm) : null, section: s && s.section || null});
+  });
+  for (const r of out.extra_runs || []) {
+    const pts = (r.points || []).map(P).filter(Boolean);
+    for (let i = 1; i < pts.length; i++) segs.push({x1: pts[i - 1][0], y1: pts[i - 1][1], x2: pts[i][0], y2: pts[i][1], use: useOf(r.use), type: own(r.ownership), dia: num(r.dia_mm), depth: num(r.invert_mm), section: r.section || null, added: true, conf: r.confidence || 'low'});
+  }
+  const rects = (out.chambers || []).map(c => { const p = P(c.at); return p && {x: p[0], y: p[1], w: 20, h: 20, use: 'foul', name: String(c.name || '').slice(0, 20), type: own(c.ownership), depth: num(c.invert_mm)}; }).filter(Boolean);
+  const walls = (out.walls || []).map(w => ({name: String(w.name || 'wall').slice(0, 40), a: P(w.a), b: P(w.b), out: P(w.outside)})).filter(w => w.a && w.b && Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) > 5);
+  const hp = P(out.house_point);
+  const ppm = num(out.scale && out.scale.px_per_m);
+  v.segs = segs; v.rects = rects;
+  v.ai = {walls, hp, model: SAMPLE ? 'Claude (your account)' : model, warnings: (out.warnings || []).map(String).slice(0, 8), summary: String(out.summary || '').slice(0, 600), method: String(out.scale && out.scale.method || '').slice(0, 300), wall: walls.findIndex(w => /rear/i.test(w.name)), offset: v.ai ? v.ai.offset : 0};
+  if (v.ai.wall < 0) v.ai.wall = walls.length ? 0 : -1;
+  if (ppm) { v.sc = 1000 * k / ppm; v.scaleFrom = 'Claude\'s reading of the surveyed lengths'; } // ppm is per AI-image px; canvas px = AI px / k
+  aiPlace();
+  drawSurvey(); run();
+}
+
+// Place the drawing so the chosen wall lies on the house wall line, its left end the given offset from the base's left edge
+function aiPlace() {
+  const v = S.survey, ai = v && v.ai; if (!ai || ai.wall < 0 || !ai.walls[ai.wall]) return;
+  let {a, b} = ai.walls[ai.wall];
+  let ux = b[0] - a[0], uy = b[1] - a[1]; const L = Math.hypot(ux, uy); ux /= L; uy /= L;
+  // garden side must be (-uy, ux); if the house point is on that side, the ends were named the other way round
+  const o = ai.walls[ai.wall].out, side = o ? ((o[0] - a[0]) * -uy + (o[1] - a[1]) * ux) : ai.hp ? -((ai.hp[0] - a[0]) * -uy + (ai.hp[1] - a[1]) * ux) : 1;
+  if (side < 0) { [a, b] = [b, a]; ux = -ux; uy = -uy; }
+  v.rot = -Math.atan2(uy, ux) * 180 / Math.PI;
+  const r = v.rot * Math.PI / 180, dx = (a[0] - v.cx) * v.sc, dy = (a[1] - v.cy) * v.sc;
+  v.tx = -(+ai.offset || 0) - (dx * Math.cos(r) - dy * Math.sin(r));
+  v.ty = 0 - (dx * Math.sin(r) + dy * Math.cos(r));
 }
 
 // ---------- pad status against drainage ----------
@@ -1553,6 +1724,11 @@ function renderPlan(o) {
   PL.add({text: tb, w: 600, k: .78, pri: 0, cands: [{x: VB[0] + ts, y: VB[1] + VB[3] - ts * .9}]});
   const placed = PL.run(ts);
   g.push(placed.svg);
+  // the house wall Claude found, where the base is placed against it
+  if (S.survey && S.survey.ai && S.survey.ai.wall >= 0 && S.survey.ai.walls[S.survey.ai.wall] && S.survey.show) {
+    const w = S.survey.ai.walls[S.survey.ai.wall], [ax, ay] = svT(w.a[0], w.a[1]), [bx, by] = svT(w.b[0], w.b[1]);
+    g.push(`<line data-skip="1" x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" stroke="#2f9e44" stroke-width="${lw * 3}" stroke-dasharray="${ts * .5} ${ts * .3}" opacity=".9"/>`);
+  }
   // survey move / rotate handles and calibration points
   if (S.survey && (S.survey.show || S.survey.on) && S.survey.segs) {
     const v = S.survey, a = v.rot * Math.PI / 180, R = ts * 6, hx = v.tx + Math.cos(a) * R, hy = v.ty + Math.sin(a) * R, VC = '#9c36b5';
@@ -1729,6 +1905,9 @@ $('form').addEventListener('click', e => {
 function svInput(t) {
   const v = S.survey; if (!v) return;
   if (t.id === 'svPage') { useDrawing(+t.value); return; }
+  if (t.id === 'aiKey') { if (t.value.trim()) { setKey(t.value.trim()); t.value = ''; drawSurvey(); } return; }
+  if (t.id === 'aiModel') return;
+  if (t.id === 'aiWall' || t.id === 'aiOff') { v.ai[t.id === 'aiWall' ? 'wall' : 'offset'] = +t.value || 0; aiPlace(); drawSurvey(); run(); return; }
   if (t.dataset.cfg) { const [u, f] = t.dataset.cfg.split('.'); v.cfg[u][f] = t.type === 'number' ? (+t.value || 0) : t.value; }
   else if (t.id === 'svOn') v.on = t.checked; else if (t.id === 'svShow') v.show = t.checked; else if (t.id === 'svNear') v.near = t.checked;
   else if (t.id === 'svOp') v.op = +t.value;
@@ -1740,6 +1919,8 @@ function svInput(t) {
 }
 function svButton(k) {
   const v = S.survey; if (!v) return;
+  if (k === 'ai') { aiRead(); return; }
+  if (k === 'aikx') { setKey(''); drawSurvey(); return; }
   if (k === 'rl' || k === 'rr') v.rot = ((v.rot + (k === 'rr' ? 90 : -90) + 540) % 360) - 180;
   if (k === 'ctr') { v.tx = +S.span / 2; v.ty = Math.max(+S.left, +S.right) / 2; }
   if (k === 'cal') { CAL = {pts: []}; $('svCal').hidden = false; $('svCalMsg').textContent = 'Click two points on the survey drawing whose real distance you know, such as the two ends of a surveyed section.'; run(); return; }
@@ -1802,6 +1983,7 @@ const say = t => { $('copied').textContent = t; setTimeout(() => $('copied').tex
 $('resetPads').addEventListener('click', () => { S.ov = {}; run(); });
 $('dxfBtn').addEventListener('click', exportDxf);
 window.__dxf = buildDxf;
+window.__ai = {aiImages, aiApply, aiPrompt};
 $('copySvg').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${svg.getAttribute('viewBox')}">${svg.innerHTML}</svg>`); say('Plan copied as SVG'); } catch (e) { say('Copy was blocked'); }
 });
