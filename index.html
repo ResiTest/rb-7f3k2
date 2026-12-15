@@ -73,6 +73,7 @@ legend{font-family:Outfit,sans-serif;font-weight:600;font-size:16px;padding:0 6p
 <section id="work" class="wrap">
 <form id="form" autocomplete="off">
 <div><label>Start from</label><div id="presets"></div><p class="hint" style="margin-top:6px">The first preset is sample site data.</p></div>
+<div><label for="job">Job reference or address</label><input id="job" type="text" placeholder="e.g. 67 Manor Park Road, NW10"></div>
 <fieldset><legend>Base size</legend>
 <div class="three">
 <div><label for="span">Span (mm)</label><input id="span" type="number" inputmode="numeric" step="10"></div>
@@ -108,6 +109,12 @@ legend{font-family:Outfit,sans-serif;font-weight:600;font-size:16px;padding:0 6p
 <div><label for="maxD">Deepest practical pad (mm)</label><input id="maxD" type="number" inputmode="numeric" step="50"></div>
 </div>
 </fieldset>
+<fieldset><legend>CCTV drainage survey</legend>
+<p class="hint">Upload the drainage survey PDF. The red (foul) and blue (surface) runs on its drawing are traced onto the plan as estimated routes, with pipe sizes and depths from the survey sections.</p>
+<input type="file" id="svFile" accept="application/pdf,.pdf" aria-label="Survey PDF">
+<p class="hint" id="svMsg" aria-live="polite"></p>
+<div id="svPanel"></div>
+</fieldset>
 <fieldset><legend>Override</legend>
 <label class="chk"><input id="force" type="checkbox">Use concrete pads anyway (for example, poor ground)</label>
 </fieldset>
@@ -132,6 +139,7 @@ legend{font-family:Outfit,sans-serif;font-weight:600;font-size:16px;padding:0 6p
 
 <style>
 #more{padding-bottom:40px;display:grid;gap:10px}
+#export{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between;border:2px solid var(--sky);border-radius:10px;padding:14px 16px;margin-top:6px}#export p{margin:0;max-width:70ch}.exb{display:grid;gap:6px;justify-items:start}#dxfBtn{background:#10223a;color:#fff;border-color:#10223a;font-weight:600}
 .acc{border:1px solid var(--line);border-radius:10px;background:var(--bg)}
 .acc>summary{list-style:none;cursor:pointer;min-height:52px;padding:8px 16px;display:flex;align-items:center;gap:12px;font-family:Outfit,Inter,sans-serif;font-weight:600;font-size:18px}
 .acc>summary::-webkit-details-marker{display:none}
@@ -184,6 +192,8 @@ h3{font-size:16px;margin:8px 0}
 </ul>
 <p class="hint">Pad numbers are subject to confirmation by the foundation contractor and site and ground conditions, as on the original sheets.</p>
 </div></details>
+<div id="export"><div><h3>Export for CAD</h3><p class="hint">AutoCAD DXF in millimetres, with separate layers for the frame, pads, dimensions, drainage, boundaries and review clouds, plus the pad schedule. It opens directly in AutoCAD, BricsCAD or DraftSight; use Save As there to keep it as a DWG.</p></div>
+<div class="exb"><button type="button" id="dxfBtn">Download DXF for AutoCAD</button><span id="dxfMsg" class="hint" aria-live="polite"></span></div></div>
 </section>
 </main>
 
@@ -382,11 +392,11 @@ try { S = JSON.parse(localStorage.getItem('basecalc-v1')); } catch (e) {}
 if (!S || !S.span) S = structuredClone(PRESETS[0][1]);
 $('presets').innerHTML = PRESETS.map((p, i) => `<button type="button" data-p="${i}">${esc(p[0])}</button>`).join('');
 
-const FIELDS = ['span', 'left', 'right', 'same', 'roof', 'wallp', 'wallH', 'snow', 'screed', 'bL', 'bR', 'bF', 'padD', 'maxD', 'force'];
+const FIELDS = ['job', 'span', 'left', 'right', 'same', 'roof', 'wallp', 'wallH', 'snow', 'screed', 'bL', 'bR', 'bF', 'padD', 'maxD', 'force'];
 function toForm() {
   for (const k of FIELDS) { const el = $(k); if (el.type === 'checkbox') el.checked = !!S[k]; else el.value = S[k] ?? ''; }
   $('right').disabled = !!S.same;
-  drawItems();
+  drawItems(); drawSurvey();
 }
 function fromForm() {
   for (const k of FIELDS) {
@@ -455,6 +465,353 @@ function segPoly(ax, ay, bx, by, poly) {
   return m;
 }
 
+// ---------- CCTV survey reader ----------
+// Reads a drainage CCTV survey PDF (WinCan-style report or a Dyno-Rod plan) in the browser:
+// section data from the text, and pipe runs from the red (foul) and blue (surface) linework
+// of the survey drawing, which is also kept as an image to trace over.
+const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+let pdfReady = null;
+function loadScript(src) { return new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('Could not load ' + src)); document.head.appendChild(s); }); }
+function loadPdfJs() {
+  if (!pdfReady) pdfReady = (async () => {
+    await loadScript(PDFJS + 'pdf.min.js');
+    await loadScript(PDFJS + 'pdf.worker.min.js'); // runs on the main thread (no cross-origin worker)
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js';
+    return window.pdfjsLib;
+  })();
+  return pdfReady;
+}
+
+const LABELS = ['Town or Village:', 'Inspection Direction:', 'Upstream Node:', 'Road:', 'Inspected Length:', 'Upstream Pipe Depth:', 'Location:', 'Total Length:', 'Downstream Node:', 'Surface Type:', 'Joint Length:', 'Downstream Pipe Depth:', 'Use:', 'Pipe Shape:', 'Type of Pipe:', 'Dia/Height:', 'Flow Control:', 'Material:', 'Year Constructed:', 'Lining Type:', 'Inspection Purpose:', 'Lining Material:', 'Comments:', 'Recommendations:', 'Scale:'];
+function field(chunk, label) {
+  const i = chunk.indexOf(label); if (i < 0) return '';
+  let rest = chunk.slice(i + label.length), end = rest.indexOf('\n'); if (end < 0) end = rest.length;
+  for (const l of LABELS) { const j = rest.indexOf(l); if (j >= 0 && j < end) end = j; }
+  return rest.slice(0, end).trim();
+}
+const num = s => { const m = /([\d.]+)/.exec(s || ''); return m ? parseFloat(m[1]) : null; };
+
+function parseColour(a) {
+  if (typeof a[0] === 'string') { const h = a[0].replace('#', ''); return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)]; }
+  if (a.length >= 3) return a.slice(0, 3).map(v => v <= 1 ? v * 255 : v);
+  return [0, 0, 0];
+}
+function colourClass([r, g, b]) {
+  if (r > 150 && g < 110 && b < 110) return 'foul';
+  if (b > 140 && r < 120 && b - r > 60) return 'surface';
+  return null;
+}
+
+async function pageText(page) {
+  const tc = await page.getTextContent();
+  let s = '';
+  for (const it of tc.items) s += it.str + (it.hasEOL ? '\n' : ' ');
+  return {s, items: tc.items};
+}
+
+// Coloured linework of one page, in the coordinates of a viewport of the given width (px)
+async function pageLines(pdfjs, page, widthPx) {
+  const v1 = page.getViewport({scale: 1}), vp = page.getViewport({scale: widthPx / v1.width});
+  const ops = await page.getOperatorList(), O = pdfjs.OPS, U = pdfjs.Util;
+  let ctm = vp.transform.slice(), stroke = [0, 0, 0], fill = [0, 0, 0];
+  const stack = [], segs = [], rects = [], pending = [], images = [];
+  const P = (x, y) => U.applyTransform([x, y], ctm);
+  for (let k = 0; k < ops.fnArray.length; k++) {
+    const fn = ops.fnArray[k], a = ops.argsArray[k];
+    if (fn === O.save) stack.push({ctm: ctm.slice(), stroke, fill});
+    else if (fn === O.restore) { const s = stack.pop(); if (s) ({ctm, stroke, fill} = s); }
+    else if (fn === O.transform) ctm = U.transform(ctm, a);
+    else if (fn === O.setStrokeRGBColor || fn === O.setStrokeColor || fn === O.setStrokeColorN) stroke = parseColour(a);
+    else if (fn === O.setFillRGBColor || fn === O.setFillColor || fn === O.setFillColorN) fill = parseColour(a);
+    else if (fn === O.setStrokeGray) stroke = [a[0] * 255, a[0] * 255, a[0] * 255];
+    else if (fn === O.paintImageXObject || fn === O.paintJpegXObject || fn === O.paintInlineImageXObject || fn === O.paintImageXObjectRepeat) {
+      const q = [P(0, 0), P(1, 0), P(0, 1), P(1, 1)], xs = q.map(v => v[0]), ys = q.map(v => v[1]);
+      images.push({x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys)});
+    }
+    else if (fn === O.constructPath) {
+      const sub = a[0], c = a[1]; let ci = 0, cur = null, start = null;
+      for (const op of sub) {
+        if (op === O.moveTo) { cur = P(c[ci], c[ci + 1]); start = cur; ci += 2; }
+        else if (op === O.lineTo) { const p = P(c[ci], c[ci + 1]); ci += 2; if (cur) pending.push({a: cur, b: p}); cur = p; }
+        else if (op === O.curveTo) { const p = P(c[ci + 4], c[ci + 5]); ci += 6; if (cur) pending.push({a: cur, b: p, curve: true}); cur = p; }
+        else if (op === O.curveTo2 || op === O.curveTo3) { const p = P(c[ci + 2], c[ci + 3]); ci += 4; if (cur) pending.push({a: cur, b: p, curve: true}); cur = p; }
+        else if (op === O.closePath) { if (cur && start) pending.push({a: cur, b: start, close: true}); cur = start; }
+        else if (op === O.rectangle) {
+          const x = c[ci], y = c[ci + 1], w = c[ci + 2], h = c[ci + 3]; ci += 4;
+          const q = [P(x, y), P(x + w, y), P(x + w, y + h), P(x, y + h)];
+          pending.push({rect: q});
+        }
+      }
+    } else if (fn >= O.stroke && fn <= O.endPath) {
+      const isStroke = [O.stroke, O.closeStroke, O.fillStroke, O.eoFillStroke, O.closeFillStroke, O.closeEOFillStroke].includes(fn);
+      const isFill = [O.fill, O.eoFill, O.fillStroke, O.eoFillStroke, O.closeFillStroke, O.closeEOFillStroke].includes(fn);
+      const cls = isStroke ? colourClass(stroke) : null, fcls = isFill ? colourClass(fill) : null;
+      if (cls || fcls) {
+        // a small closed shape = a symbol (manhole, gully, arrowhead); long strokes = pipes
+        const pts = pending.flatMap(p => p.rect ? p.rect : [p.a, p.b]);
+        if (pts.length) {
+          const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+          const bw = Math.max(...xs) - Math.min(...xs), bh = Math.max(...ys) - Math.min(...ys);
+          const curvy = pending.some(p => p.curve), closed = pending.some(p => p.close || p.rect);
+          const small = Math.max(bw, bh) < widthPx * 0.035;
+          if (small && closed && !curvy && isStroke && Math.min(bw, bh) > widthPx * 0.006 && Math.max(bw, bh) / Math.min(bw, bh) < 2.2)
+            rects.push({x: (Math.max(...xs) + Math.min(...xs)) / 2, y: (Math.max(...ys) + Math.min(...ys)) / 2, w: bw, h: bh, use: cls});
+          else if (!small && isStroke && cls) for (const p of pending) if (!p.rect && !p.curve) segs.push({x1: p.a[0], y1: p.a[1], x2: p.b[0], y2: p.b[1], use: cls});
+        }
+      }
+      pending.length = 0;
+    }
+  }
+  return {segs, rects, images, w: vp.width, h: vp.height, vp};
+}
+
+// Join touching segments, drop arrowheads and legend samples, merge straight runs
+function cleanLines(segs, rects, textItems, vp, W) {
+  const tol = W * 0.006;
+  // legend: coloured samples beside key text
+  const keyRx = /(water drain|manhole|gully|unconfirmed|rodding|soil vent|combined water|surface water|foul water)/i;
+  const keys = [];
+  for (const it of textItems) if (keyRx.test(it.str)) { const [x, y] = pdfjsLib.Util.applyTransform([it.transform[4], it.transform[5]], vp.transform); keys.push({x, y, h: Math.abs(it.transform[3]) * vp.scale || 10}); }
+  const inKey = (x, y) => keys.some(k => Math.abs(y - (k.y - k.h * .35)) < k.h * 1.6 && x < k.x + 2 && x > k.x - W * 0.09);
+  let S = segs.filter(s => Math.hypot(s.x2 - s.x1, s.y2 - s.y1) > W * 0.008 && !inKey((s.x1 + s.x2) / 2, (s.y1 + s.y2) / 2));
+  const R = rects.filter(r => !inKey(r.x, r.y));
+  // merge collinear neighbours
+  let changed = true;
+  const ang = s => Math.atan2(s.y2 - s.y1, s.x2 - s.x1);
+  while (changed) {
+    changed = false;
+    outer: for (let i = 0; i < S.length; i++) for (let j = i + 1; j < S.length; j++) {
+      const a = S[i], b = S[j]; if (a.use !== b.use) continue;
+      const ends = [[a.x2, a.y2, b.x1, b.y1, 0], [a.x2, a.y2, b.x2, b.y2, 1], [a.x1, a.y1, b.x1, b.y1, 2], [a.x1, a.y1, b.x2, b.y2, 3]];
+      for (const [px, py, qx, qy, k] of ends) if (Math.hypot(px - qx, py - qy) < tol) {
+        let d = Math.abs(ang(a) - ang(b)) % Math.PI; d = Math.min(d, Math.PI - d);
+        if (d > 0.06) continue;
+        const pts = [[a.x1, a.y1], [a.x2, a.y2], [b.x1, b.y1], [b.x2, b.y2]]; let best = null;
+        for (let u = 0; u < 4; u++) for (let v = u + 1; v < 4; v++) { const d2 = Math.hypot(pts[u][0] - pts[v][0], pts[u][1] - pts[v][1]); if (!best || d2 > best[0]) best = [d2, pts[u], pts[v]]; }
+        S[i] = {x1: best[1][0], y1: best[1][1], x2: best[2][0], y2: best[2][1], use: a.use}; S.splice(j, 1); changed = true; break outer;
+      }
+      // a collinear segment lying along another one
+      { const la = Math.hypot(a.x2 - a.x1, a.y2 - a.y1), lb = Math.hypot(b.x2 - b.x1, b.y2 - b.y1), [L1, L2, li] = la >= lb ? [a, b, j] : [b, a, i];
+        const d1 = ptSeg(L2.x1, L2.y1, L1.x1, L1.y1, L1.x2, L1.y2).d, d2 = ptSeg(L2.x2, L2.y2, L1.x1, L1.y1, L1.x2, L1.y2).d;
+        if (d1 < tol && d2 < tol) { S.splice(li, 1); changed = true; break outer; } }
+      // overlapping duplicates
+      if (Math.hypot(a.x1 - b.x1, a.y1 - b.y1) + Math.hypot(a.x2 - b.x2, a.y2 - b.y2) < tol * 2 || Math.hypot(a.x1 - b.x2, a.y1 - b.y2) + Math.hypot(a.x2 - b.x1, a.y2 - b.y1) < tol * 2) { S.splice(j, 1); changed = true; break outer; }
+    }
+  }
+  S = S.filter(s => Math.hypot(s.x2 - s.x1, s.y2 - s.y1) > W * 0.015);
+  return {segs: S, rects: R};
+}
+
+// Raster drawings (WinCan reports embed the plan as a JPEG): trace red and blue pixels
+function traceRaster(ctx, box, W) {
+  const x0 = Math.max(0, Math.floor(box.x0)), y0 = Math.max(0, Math.floor(box.y0));
+  const w = Math.min(ctx.canvas.width, Math.ceil(box.x1)) - x0, h = Math.min(ctx.canvas.height, Math.ceil(box.y1)) - y0;
+  if (w < 50 || h < 50) return [];
+  const px = ctx.getImageData(x0, y0, w, h).data, out = [];
+  for (const use of ['foul', 'surface']) {
+    const m = new Uint8Array(w * h);
+    for (let i = 0, j = 0; i < m.length; i++, j += 4) {
+      const r = px[j], g = px[j + 1], b = px[j + 2];
+      m[i] = use === 'foul' ? (r > 150 && r - Math.max(g, b) > 85 ? 1 : 0) : (b > 130 && b - Math.max(r, g) > 70 ? 1 : 0);
+    }
+    thin(m, w, h);
+    for (const chain of chains(m, w, h)) {
+      const simp = dp(chain, 2.5);
+      for (let k = 1; k < simp.length; k++) {
+        const a = simp[k - 1], b = simp[k];
+        out.push({x1: a[0] + x0, y1: a[1] + y0, x2: b[0] + x0, y2: b[1] + y0, use});
+      }
+    }
+  }
+  return out;
+}
+function thin(m, w, h) { // Zhang–Suen
+  const idx = [];
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) if (m[y * w + x]) idx.push(y * w + x);
+  let live = idx, changed = true, pass = 0;
+  while (changed && pass < 40) {
+    changed = false;
+    for (const step of [0, 1]) {
+      const del = [];
+      for (const i of live) {
+        if (!m[i]) continue;
+        const p2 = m[i - w], p3 = m[i - w + 1], p4 = m[i + 1], p5 = m[i + w + 1], p6 = m[i + w], p7 = m[i + w - 1], p8 = m[i - 1], p9 = m[i - w - 1];
+        const B = p2 + p3 + p4 + p5 + p6 + p7 + p8 + p9; if (B < 2 || B > 6) continue;
+        const A = (!p2 && p3) + (!p3 && p4) + (!p4 && p5) + (!p5 && p6) + (!p6 && p7) + (!p7 && p8) + (!p8 && p9) + (!p9 && p2); if (A !== 1) continue;
+        if (step === 0 ? (p2 * p4 * p6 || p4 * p6 * p8) : (p2 * p4 * p8 || p2 * p6 * p8)) continue;
+        del.push(i);
+      }
+      for (const i of del) m[i] = 0;
+      if (del.length) changed = true;
+    }
+    live = live.filter(i => m[i]); pass++;
+  }
+}
+function chains(m, w, h) {
+  const N = [-w - 1, -w, -w + 1, -1, 1, w - 1, w, w + 1];
+  const deg = i => { let d = 0; for (const o of N) if (m[i + o]) d++; return d; };
+  const seen = new Set(), res = [];
+  const key = (a, b) => a < b ? a * 1e8 + b : b * 1e8 + a;
+  const walk = (s, n) => {
+    const pts = [s, n]; seen.add(key(s, n)); let prev = s, cur = n;
+    for (let g = 0; g < 100000; g++) {
+      if (deg(cur) !== 2) break;
+      let nx = -1; for (const o of N) { const q = cur + o; if (m[q] && q !== prev && !seen.has(key(cur, q))) { nx = q; break; } }
+      if (nx < 0) break; seen.add(key(cur, nx)); pts.push(nx); prev = cur; cur = nx;
+    }
+    return pts;
+  };
+  const all = []; for (let i = w; i < m.length - w; i++) if (m[i]) all.push(i);
+  for (const i of all) { const d = deg(i); if (d === 2) continue; for (const o of N) { const q = i + o; if (m[q] && !seen.has(key(i, q))) res.push(walk(i, q)); } }
+  for (const i of all) for (const o of N) { const q = i + o; if (m[q] && !seen.has(key(i, q))) res.push(walk(i, q)); }
+  return res.filter(c => c.length > 6).map(c => c.map(i => [i % w, Math.floor(i / w)]));
+}
+function dp(pts, eps) {
+  if (pts.length < 3) return pts;
+  const [ax, ay] = pts[0], [bx, by] = pts[pts.length - 1], L = Math.hypot(bx - ax, by - ay) || 1;
+  let md = 0, mi = 0;
+  for (let i = 1; i < pts.length - 1; i++) { const d = Math.abs((bx - ax) * (ay - pts[i][1]) - (ax - pts[i][0]) * (by - ay)) / L; if (d > md) { md = d; mi = i; } }
+  if (md <= eps) return [pts[0], pts[pts.length - 1]];
+  return dp(pts.slice(0, mi + 1), eps).slice(0, -1).concat(dp(pts.slice(mi), eps));
+}
+
+function parseSections(text) {
+  const out = [], seen = new Set();
+  const chunks = text.split(/Section Inspection\s*-/).slice(1);
+  for (const ch of chunks) {
+    if (!/Upstream Node:/.test(ch)) continue;
+    const up = field(ch, 'Upstream Node:'), dn = field(ch, 'Downstream Node:');
+    const key = up + '>' + dn + '>' + field(ch, 'Total Length:'); if (seen.has(key)) continue; seen.add(key);
+    out.push({up, dn, len: num(field(ch, 'Total Length:')) ?? num(field(ch, 'Inspected Length:')), dia: num(field(ch, 'Dia/Height:')),
+      use: /surface/i.test(field(ch, 'Use:')) ? 'surface' : /combined/i.test(field(ch, 'Use:')) ? 'combined' : /foul/i.test(field(ch, 'Use:')) ? 'foul' : '',
+      dUp: num(field(ch, 'Upstream Pipe Depth:')), dDn: num(field(ch, 'Downstream Pipe Depth:')), material: field(ch, 'Material:'), comments: field(ch, 'Comments:')});
+  }
+  return out;
+}
+
+async function readSurvey(file) {
+  const pdfjs = await loadPdfJs();
+  const data = new Uint8Array(await file.arrayBuffer());
+  const doc = await pdfjs.getDocument({data, isEvalSupported: false}).promise;
+  let all = '';
+  const pages = [];
+  for (let p = 1; p <= doc.numPages; p++) {
+    const page = await doc.getPage(p), t = await pageText(page);
+    all += t.s + '\n';
+    pages.push({p, page, t});
+  }
+  // drawing pages: titled "Project Drawing", or any page if none are (a plain survey plan)
+  let cands = pages.filter(x => /Project Drawing/i.test(x.t.s));
+  if (!cands.length) cands = pages.slice(0, 6);
+  const W = 1800, drawings = [];
+  for (const c of cands) {
+    const L = await pageLines(pdfjs, c.page, W);
+    let segs = L.segs, img = null, canvas = null;
+    const vecLen = segs.reduce((s, q) => s + Math.hypot(q.x2 - q.x1, q.y2 - q.y1), 0);
+    if (vecLen < W * 0.3 && L.images.length) {
+      img = L.images.reduce((a, b) => (b.x1 - b.x0) * (b.y1 - b.y0) > (a.x1 - a.x0) * (a.y1 - a.y0) ? b : a);
+      if ((img.x1 - img.x0) * (img.y1 - img.y0) > L.w * L.h * 0.15) {
+        canvas = document.createElement('canvas'); canvas.width = Math.round(L.w); canvas.height = Math.round(L.h);
+        const ctx = canvas.getContext('2d', {willReadFrequently: true}); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+        await c.page.render({canvasContext: ctx, viewport: L.vp}).promise;
+        segs = segs.concat(traceRaster(ctx, img, W));
+      } else img = null;
+    }
+    const cl = cleanLines(segs, L.rects, c.t.items, L.vp, W);
+    const total = cl.segs.reduce((s, q) => s + Math.hypot(q.x2 - q.x1, q.y2 - q.y1), 0);
+    if (!cl.segs.length) continue;
+    drawings.push({p: c.p, page: c.page, vp: L.vp, segs: cl.segs, rects: cl.rects, total, raster: !!img, canvas, title: (/Project Drawing, Page '([^']*)'/.exec(c.t.s) || [])[1] || ('Page ' + c.p)});
+  }
+  drawings.sort((a, b) => b.total - a.total);
+  const sections = parseSections(all);
+  const ni = all.search(/Project (Summary|Notes)/), notes = ni >= 0 ? all.slice(ni, ni + 2500) : '';
+  const shared = /(shared|communal|sewerage undertaker|water ?board|thames water|neighbour)/i.test(notes + sections.map(s => s.comments).join(' '));
+  const name = (/Project Name:\s*(.+)/.exec(all) || [])[1] || (/Site Add?ress\s+(.+)/.exec(all) || [])[1] || file.name.replace(/\.pdf$/i, '');
+  return {doc, drawings, sections, shared, name: name.trim().slice(0, 80)};
+}
+
+async function renderDrawing(d) {
+  if (d.canvas) return d.canvas.toDataURL('image/jpeg', 0.72);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(d.vp.width); canvas.height = Math.round(d.vp.height);
+  const ctx = canvas.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  await d.page.render({canvasContext: ctx, viewport: d.vp}).promise;
+  return canvas.toDataURL('image/jpeg', 0.72);
+}
+
+// ---------- survey placed on the plan ----------
+let SV = null, CAL = null; // SV: survey PDF kept in memory for switching drawing pages
+const svT = (px, py) => { const v = S.survey, a = v.rot * Math.PI / 180, dx = (px - v.cx) * v.sc, dy = (py - v.cy) * v.sc; return [v.tx + dx * Math.cos(a) - dy * Math.sin(a), v.ty + dx * Math.sin(a) + dy * Math.cos(a)]; };
+const svInv = (x, y) => { const v = S.survey, a = -v.rot * Math.PI / 180, dx = x - v.tx, dy = y - v.ty; return [v.cx + (dx * Math.cos(a) - dy * Math.sin(a)) / v.sc, v.cy + (dx * Math.sin(a) + dy * Math.cos(a)) / v.sc]; };
+function surveyItems() {
+  const v = S.survey; if (!v || !v.on || !v.segs) return {dr: [], ch: []};
+  const span = +S.span, L = +S.left, Rr = +S.right, poly = [[0, 0], [span, 0], [span, Rr], [0, L]];
+  const dr = [], ch = []; let kF = 0, kS = 0, kC = 0;
+  for (const q of v.segs) {
+    const [x1, y1] = svT(q.x1, q.y1), [x2, y2] = svT(q.x2, q.y2), u = v.cfg[q.use], sh = (q.use === 'foul' ? 'F' : 'S') + (q.use === 'foul' ? ++kF : ++kS);
+    if (v.near && segPoly(x1, y1, x2, y2, poly) > 5000) continue;
+    dr.push({type: u.type, dia: u.dia, x1, y1, x2, y2, i1: u.depth, i2: u.depth, survey: true, use: q.use, name: `surveyed run ${sh}`, label: `Run ${sh}`, short: sh});
+  }
+  for (const r of v.rects) {
+    const [x, y] = svT(r.x, r.y), u = v.cfg[r.use || 'foul'], k = ++kC;
+    if (v.near && segPoly(x, y, x, y, poly) > 5000) continue;
+    ch.push({type: u.type === 'public' ? 'public' : 'private', x, y, size: clamp(Math.max(r.w, r.h) * v.sc, 450, 1200), depth: u.depth, survey: true, name: `surveyed chamber ${k}`, label: `Survey MH ${k}`, short: `SMH${k}`});
+  }
+  return {dr, ch};
+}
+async function loadSurvey(file) {
+  $('svMsg').textContent = 'Reading the survey…';
+  try {
+    const res = await readSurvey(file);
+    SV = {res};
+    if (!res.drawings.length) { $('svMsg').textContent = `Read ${res.sections.length} surveyed sections, but found no red or blue drain runs on a drawing. Add the runs by hand below.`; return; }
+    await useDrawing(0);
+    $('svMsg').textContent = '';
+  } catch (e) { $('svMsg').textContent = 'Could not read that PDF: ' + (e.message || e); }
+}
+async function useDrawing(di) {
+  const res = SV.res, d = res.drawings[di], img = await renderDrawing(d);
+  const secs = res.sections, cfg = {};
+  for (const use of ['foul', 'surface']) {
+    const ss = secs.filter(s => s.use === use || (use === 'foul' && s.use === 'combined'));
+    const dia = Math.max(0, ...ss.map(s => s.dia || 0)) || 100, dep = Math.max(0, ...ss.flatMap(s => [s.dUp || 0, s.dDn || 0])) * 1000;
+    cfg[use] = {type: res.shared ? 'public' : 'private', dia, depth: Math.round((dep || 1000) / 10) * 10};
+  }
+  const lens = d.segs.map(q => Math.hypot(q.x2 - q.x1, q.y2 - q.y1)), longest = Math.max(...lens);
+  const secMax = Math.max(0, ...secs.map(s => s.len || 0));
+  const pageMm = d.vp.width / d.vp.scale * 25.4 / 72;
+  const sc = secMax && longest ? secMax * 1000 / longest : pageMm * 100 / d.vp.width; // else assume 1:100
+  const xs = d.segs.flatMap(q => [q.x1, q.x2]), ys = d.segs.flatMap(q => [q.y1, q.y2]);
+  S.survey = {name: res.name, di, pages: res.drawings.map(x => x.title), img, iw: Math.round(d.vp.width), ih: Math.round(d.vp.height),
+    segs: d.segs.map(q => ({x1: Math.round(q.x1), y1: Math.round(q.y1), x2: Math.round(q.x2), y2: Math.round(q.y2), use: q.use})), rects: d.rects.map(r => ({x: Math.round(r.x), y: Math.round(r.y), w: r.w, h: r.h, use: r.use})),
+    cx: (Math.min(...xs) + Math.max(...xs)) / 2, cy: (Math.min(...ys) + Math.max(...ys)) / 2, sc, tx: +S.span / 2, ty: Math.max(+S.left, +S.right) / 2, rot: 0,
+    on: true, show: true, near: true, op: .45, cfg, shared: res.shared, scaleFrom: secMax ? 'the longest surveyed section' : 'an assumed 1:100 drawing',
+    sections: secs.map(s => ({up: s.up, dn: s.dn, len: s.len, dia: s.dia, use: s.use, dUp: s.dUp, dDn: s.dDn}))};
+  drawSurvey(); run();
+}
+function drawSurvey() {
+  const v = S.survey, box = $('svPanel');
+  if (!v) { box.innerHTML = ''; return; }
+  const nF = v.segs.filter(q => q.use === 'foul').length, nS = v.segs.length - nF;
+  const opt = (k, val) => Object.entries(DTYPE).map(([a, b]) => `<option value="${a}"${val === a ? ' selected' : ''}>${b}</option>`).join('');
+  const cfgRow = use => `<div class="three"><div><label>${use === 'foul' ? 'Foul runs' : 'Surface runs'}</label><select data-cfg="${use}.type">${opt(use, v.cfg[use].type)}</select></div><div><label>Pipe Ø (mm)</label><input type="number" data-cfg="${use}.dia" value="${+v.cfg[use].dia}"></div><div><label>Invert depth</label><input type="number" step="10" data-cfg="${use}.depth" value="${+v.cfg[use].depth}"></div></div>`;
+  box.innerHTML = `<div class="item">
+  <header>${esc(v.name)}<button type="button" id="svDel">Remove</button></header>
+  ${SV && SV.res.drawings.length > 1 ? `<div><label for="svPage">Drawing</label><select id="svPage">${v.pages.map((t, i) => `<option value="${i}"${i === v.di ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></div>` : ''}
+  <p class="hint">Traced ${nF} foul and ${nS} surface run${nS === 1 ? '' : 's'}${v.rects.length ? ` and ${v.rects.length} chamber${v.rects.length > 1 ? 's' : ''}` : ''}. Scale estimated from ${esc(v.scaleFrom)}: line the drawing up with the base and check the scale.</p>
+  <label class="chk"><input type="checkbox" id="svOn"${v.on ? ' checked' : ''}>Use surveyed runs in the design</label>
+  <label class="chk"><input type="checkbox" id="svShow"${v.show ? ' checked' : ''}>Show survey drawing under the plan</label>
+  <label class="chk"><input type="checkbox" id="svNear"${v.near ? ' checked' : ''}>Ignore runs more than 5 m from the base</label>
+  <div><label for="svOp">Drawing strength</label><input type="range" id="svOp" min=".1" max="1" step=".05" value="${v.op}" style="min-height:32px"></div>
+  <div class="three"><div><label for="svX">Centre X</label><input type="number" id="svX" step="50" value="${Math.round(v.tx)}"></div><div><label for="svY">Centre Y</label><input type="number" id="svY" step="50" value="${Math.round(v.ty)}"></div><div><label for="svRot">Rotate (°)</label><input type="number" id="svRot" step="0.5" value="${+v.rot.toFixed(1)}"></div></div>
+  <div class="row"><button type="button" data-sv="rl">Rotate −90°</button><button type="button" data-sv="rr">Rotate +90°</button><button type="button" data-sv="ctr">Centre on base</button></div>
+  <div class="two"><div><label for="svW">Drawing width (m)</label><input type="number" id="svW" step="0.1" value="${(v.iw * v.sc / 1000).toFixed(2)}"></div><div style="align-self:end"><button type="button" data-sv="cal" style="width:100%">Set scale from 2 points</button></div></div>
+  <div id="svCal" hidden><p class="hint" id="svCalMsg"></p><div class="two"><div><label for="svCalD">Real distance (mm)</label><input type="number" id="svCalD" step="10"></div><div><label for="svCalS">Or a surveyed section</label><select id="svCalS"><option value="">Choose…</option>${v.sections.filter(s => s.len).map(s => `<option value="${Math.round(s.len * 1000)}">${esc(s.up)} → ${esc(s.dn)}: ${s.len} m</option>`).join('')}</select></div></div><div class="row"><button type="button" data-sv="calok">Apply scale</button><button type="button" data-sv="calx">Cancel</button></div></div>
+  ${cfgRow('foul')}${cfgRow('surface')}
+  ${v.sections.length ? `<details><summary>${v.sections.length} surveyed sections</summary><div class="scroll"><table style="font-size:13px"><tr><th>From → to</th><th>Use</th><th>Ø</th><th>Length</th><th>Depths</th></tr>${v.sections.map(s => `<tr><td>${esc(s.up)} → ${esc(s.dn)}</td><td>${esc(s.use || '–')}</td><td>${s.dia || '–'}</td><td>${s.len ?? '–'} m</td><td>${[s.dUp, s.dDn].filter(x => x).map(x => x.toFixed(2)).join(' / ') || '–'}</td></tr>`).join('')}</table></div></details>` : ''}
+  </div>`;
+}
+
 // ---------- pad status against drainage ----------
 const HALF = 225;
 const up50 = v => Math.ceil(v / 50) * 50;
@@ -468,14 +825,14 @@ function padStatus(x, y) {
     req = up50(req);
     if (req > P0) { if (req > maxD) { hard = `needs ${f0(req)} mm deep near ${name}`; return; } if (req > depth) { depth = req; why = [`${f0(c)} mm from ${name}`]; } }
   };
-  S.drains.forEach((d, i) => {
+  DR.forEach((d, i) => {
     const c = segRect(d.x1, d.y1, d.x2, d.y2, x, y, HALF) - d.dia / 2;
     const t = ptSeg(x, y, d.x1, d.y1, d.x2, d.y2).t, inv = d.i1 + (d.i2 - d.i1) * t;
-    consider(c, 150, inv + 100, inv, d.type === 'public', `drain ${i + 1}`);
+    consider(c, 150, inv + 100, inv, d.type === 'public', d.name);
   });
-  S.chambers.forEach((ch, i) => {
+  CH.forEach((ch, i) => {
     const c = Math.hypot(Math.max(0, Math.abs(x - ch.x) - HALF - ch.size / 2), Math.max(0, Math.abs(y - ch.y) - HALF - ch.size / 2));
-    consider(c, ch.type === 'public' ? 500 : 150, ch.depth + 150, ch.depth, ch.type === 'public', `chamber ${i + 1}`);
+    consider(c, ch.type === 'public' ? 500 : 150, ch.depth + 150, ch.depth, ch.type === 'public', ch.name);
   });
   if (hard) return {st: 'hard', why: hard};
   return depth > P0 ? {st: 'soft', depth, why: why[0]} : {st: 'ok', depth};
@@ -484,15 +841,15 @@ function padStatus(x, y) {
 // nearest drain or chamber to a pad, face to footing edge
 function clearOf(p) {
   let best = null;
-  S.drains.forEach((d, i) => { const c = segRect(d.x1, d.y1, d.x2, d.y2, p.x, p.y, HALF) - d.dia / 2; if (!best || c < best.c) best = {c: Math.max(0, c), name: `drain ${i + 1}`}; });
-  S.chambers.forEach((ch, i) => { const c = Math.hypot(Math.max(0, Math.abs(p.x - ch.x) - HALF - ch.size / 2), Math.max(0, Math.abs(p.y - ch.y) - HALF - ch.size / 2)); if (!best || c < best.c) best = {c, name: `${ch.type === 'public' ? 'MH' : 'IC'} ${i + 1}`}; });
+  DR.forEach((d, i) => { const c = segRect(d.x1, d.y1, d.x2, d.y2, p.x, p.y, HALF) - d.dia / 2; if (!best || c < best.c) best = {c: Math.max(0, c), name: d.name}; });
+  CH.forEach((ch, i) => { const c = Math.hypot(Math.max(0, Math.abs(p.x - ch.x) - HALF - ch.size / 2), Math.max(0, Math.abs(p.y - ch.y) - HALF - ch.size / 2)); if (!best || c < best.c) best = {c, name: `${ch.type === 'public' ? 'MH' : 'IC'} ${i + 1}`}; });
   return best;
 }
 // clear distance from drain / chamber face to a 450 mm footing footprint
 function footDist(x, y) {
   let m = Infinity;
-  S.drains.forEach(d => { m = Math.min(m, segRect(d.x1, d.y1, d.x2, d.y2, x, y, HALF) - d.dia / 2); });
-  S.chambers.forEach(c => { m = Math.min(m, Math.hypot(Math.max(0, Math.abs(x - c.x) - HALF - c.size / 2), Math.max(0, Math.abs(y - c.y) - HALF - c.size / 2))); });
+  DR.forEach(d => { m = Math.min(m, segRect(d.x1, d.y1, d.x2, d.y2, x, y, HALF) - d.dia / 2); });
+  CH.forEach(c => { m = Math.min(m, Math.hypot(Math.max(0, Math.abs(x - c.x) - HALF - c.size / 2), Math.max(0, Math.abs(y - c.y) - HALF - c.size / 2))); });
   return Math.max(0, m);
 }
 
@@ -652,7 +1009,7 @@ function layout(R) {
     m.spans = [];
     for (let i = 1; i < m.sup.length; i++) {
       const t0 = m.sup[i - 1].t, t1 = m.sup[i].t, a = m.at(t0), b = m.at(t1);
-      const crosses = S.drains.map((d, j) => segX(a, b, [d.x1, d.y1], [d.x2, d.y2]) ? j + 1 : 0).filter(Boolean);
+      const crosses = DR.map(d => segX(a, b, [d.x1, d.y1], [d.x2, d.y2]) ? d.name : '').filter(Boolean);
       const sp = {t0, t1, len: t1 - t0, crosses, wallSpan: !!m.sup[i - 1].wall, a: m.sup[i - 1], b: m.sup[i]};
       sp.over = sp.wallSpan ? sp.len > 1250 + 1 : sp.len > m.Smax + 1;
       m.spans.push(sp);
@@ -677,10 +1034,10 @@ function layout(R) {
       `The ${side === 'F' ? 'front' : side === 'L' ? 'left' : 'right'} boundary is ${f0(v)} mm away, so 450 mm pads on the frame line would cross it. Pads need offsetting inward with eccentric bearing.`);
   }
   // public manhole inside the base
-  S.chambers.forEach((c, i) => {
+  CH.forEach((c, i) => {
     if (c.type === 'public' && c.x > 0 && c.x < span && c.y > 0 && c.y < fy(c.x)) {
       const e = c.size / 2 + 250;
-      rv(c.x - e, c.y - e, c.x + e, c.y + e, 'Public manhole inside base – not permitted', `Chamber ${i + 1} is a public manhole inside the base. Thames Water don't allow this, even with sealed covers: divert or move it.`);
+      rv(c.x - e, c.y - e, c.x + e, c.y + e, 'Public manhole inside base – not permitted', `${c.label} is a public manhole inside the base. Thames Water don't allow this, even with sealed covers: divert or move it.`);
     }
   });
   // anything still clashing
@@ -690,8 +1047,11 @@ function layout(R) {
 }
 
 // ---------- main compute ----------
-let RES = null;
+let RES = null, DR = [], CH = [];
 function compute() {
+  { const sv = surveyItems();
+    DR = S.drains.map((d, i) => ({...d, name: `drain ${i + 1}`, label: `Drain ${i + 1}`, short: `D${i + 1}`})).concat(sv.dr);
+    CH = S.chambers.map((c, i) => { const t = c.type === 'public' ? 'MH' : 'IC'; return {...c, name: `${t} ${i + 1}`, label: `${t} ${i + 1}`, short: `${t}${i + 1}`}; }).concat(sv.ch); }
   const span = +S.span, L = +S.left, Rr = +S.right;
   const out = {inputErr: null};
   if (!(span >= 1500 && L >= 1500 && Rr >= 1500) || span > 15000 || L > 15000 || Rr > 15000) { out.inputErr = 'Enter a span and projections between 1,500 and 15,000 mm.'; return out; }
@@ -711,7 +1071,7 @@ function compute() {
   }
   if (why.length) fnd = 'pad';
   else if (!pile.ok || !pile.allOk) { fnd = 'pad'; why.push(pile.ok ? 'a ground screw check fails at 15 kN' : 'loads are too high for 15 kN ground screws'); }
-  else why.push((S.drains.length || S.chambers.length) ? 'no boundary within 500 mm and all drainage at least 500 mm from every footing' : 'no boundary within 500 mm and no drainage');
+  else why.push((DR.length || CH.length) ? 'no boundary within 500 mm and all drainage at least 500 mm from every footing' : 'no boundary within 500 mm and no drainage');
   const R = fnd === 'pile' ? pile : pad;
   Object.assign(out, {geo, inp, why, fnd, R, pile, pad, bds});
   if (R.ok) out.lay = fnd === 'pile' ? pileLay : layout(R);
@@ -757,7 +1117,7 @@ function renderTables(o) {
   rows.push([`Splitter beam${R.nSplit === 1 ? '' : 's'} × ${R.nSplit}`, R.ib.sec, R.ib.D * 1000, sm[0] && sm[0].Lmax, R.ib.adequate, sm.map(m => spanList(m).join(', ')).join(' / ') || '–']);
   $('members').innerHTML = '<tr><th>Member</th><th>Section</th><th>Design span</th><th>Max span</th><th>Spans on plan</th><th></th></tr>' + rows.map(r => `<tr><td>${r[0]}</td><td>${r[1].replace('RHS', ' RHS')}</td><td class="num">${f0(r[2])}</td><td class="num">${r[3] ? f0(r[3]) : '–'}</td><td>${r[5]}</td><td>${tag(r[4])}</td></tr>`).join('');
   $('memnote').textContent = 'Design span is the spreadsheet\'s optimised length. Max span is the longest span that passes bending, deflection and the ' + (o.fnd === 'pile' ? '15 kN screw' : '17 kN pad / 30 kN jack') + ' limits; it is only used where a beam has to bridge a drain. Jack: 24 mm diameter.';
-  const hasDr = S.drains.length || S.chambers.length;
+  const hasDr = DR.length || CH.length;
   $('sched').innerHTML = '<tr><th>ID</th><th>On</th><th>X</th><th>Y</th><th>' + (o.fnd === 'pile' ? 'Type' : 'Underside') + '</th>' + (hasDr ? '<th>Clear to drainage</th>' : '') + '<th>Note</th></tr>' + lay.pads.map(p => {
     const notes = [];
     if (p.kind === 'first' && !p.moved) notes.push('1 m from house wall');
@@ -770,7 +1130,7 @@ function renderTables(o) {
     if (p.st.st === 'hard') notes.push(`<span class="bad">Clash: ${esc(p.st.why)}</span>`);
     const m = lay.members.find(m => m.id === p.m);
     const br = m.spans.filter(s => s.crosses.length && (Math.abs(s.t0 - p.t) < 1 || Math.abs(s.t1 - p.t) < 1));
-    if (br.length) notes.push(`Beam bridges drain ${br[0].crosses.join(', ')} (${f0(br[0].len)} span, max ${f0(m.Lmax)})`);
+    if (br.length) notes.push(`Beam bridges ${br[0].crosses.join(', ')} (${f0(br[0].len)} span, max ${f0(m.Lmax)})`);
     return `<tr><td><strong>${p.id}</strong></td><td>${esc(p.mname.replace(' beam', ''))}</td><td class="num">${f0(p.x)}</td><td class="num">${f0(p.y)}</td><td class="num">${o.fnd === 'pile' ? 'Ground screw' : f0(p.st.depth || +S.padD) + ' mm'}</td>${hasDr ? (c => `<td class="num">${c.c < 5000 ? `${f0(c.c)} mm to ${c.name}` : '–'}</td>`)(clearOf(p)) : ''}<td>${notes.join('. ')}</td></tr>`;
   }).join('');
   const deepN = lay.pads.filter(p => p.st.st === 'soft').length;
@@ -790,45 +1150,49 @@ function renderTW(o) {
     if (+v < HALF) continue;
     else if (+v < 500) add('Action', `${side[0].toUpperCase() + side.slice(1)} boundary is ${f0(+v)} mm away: pads used. If a neighbour's building is within 3 m and the pads go deeper than its foundations, a Party Wall Act notice may be needed.`);
   }
-  if (!S.drains.length && !S.chambers.length) add('OK', 'No below-ground drainage entered. Check the Thames Water sewer map and look for chambers on site before relying on ground screws.');
-  S.drains.forEach((d, i) => {
-    const dist = Math.max(0, segPoly(d.x1, d.y1, d.x2, d.y2, poly) - d.dia / 2), under = clipLen(d.x1, d.y1, d.x2, d.y2, poly), maxInv = Math.max(d.i1, d.i2);
-    const nm = `Drain ${i + 1} (${DTYPE[d.type].toLowerCase()}, Ø${f0(d.dia)})`;
-    if (d.type === 'public') {
+  if (!DR.length && !CH.length) add('OK', 'No below-ground drainage entered. Check the Thames Water sewer map and look for chambers on site before relying on ground screws.');
+  const groups = [];
+  DR.filter(d => !d.survey).forEach(d => groups.push({nm: `${d.label} (${DTYPE[d.type].toLowerCase()}, Ø${f0(d.dia)})`, type: d.type, dia: d.dia, runs: [d]}));
+  for (const use of ['foul', 'surface']) { const runs = DR.filter(d => d.survey && d.use === use); if (runs.length) groups.push({nm: `Surveyed ${use} runs (${DTYPE[runs[0].type].toLowerCase()}, Ø${f0(runs[0].dia)})`, type: runs[0].type, dia: Math.max(...runs.map(r => r.dia)), runs}); }
+  for (const gp of groups) {
+    const nm = gp.nm, dist = Math.min(...gp.runs.map(d => Math.max(0, segPoly(d.x1, d.y1, d.x2, d.y2, poly) - d.dia / 2)));
+    const under = gp.runs.reduce((t, d) => t + clipLen(d.x1, d.y1, d.x2, d.y2, poly), 0), maxInv = Math.max(...gp.runs.map(d => Math.max(d.i1, d.i2)));
+    if (gp.type === 'public') {
       if (dist <= 3000) {
-        add('Action', `${nm} is ${under ? 'under the base' : f0(dist) + ' mm from the base'}: Thames Water build-over agreement needed (within 3 m of a public sewer).`);
-        const sc = [d.dia <= 150, maxInv < 2000, under <= 6000, !S.chambers.some(c => clipLen(c.x - 1, c.y, c.x + 1, c.y, poly) > 0)];
-        add(sc.every(Boolean) ? 'Action' : 'Fail', `Self-certification: Ø ${d.dia <= 150 ? '≤' : '>'} 150 mm, invert ${maxInv < 2000 ? 'under' : 'over'} 2 m, ${f0(under)} mm built over (limit 6 m), ${sc[3] ? 'no' : 'a'} chamber inside the base. Self-certification also asks for strip or trench-fill foundations taken to invert depth, so with pads plan on a full application unless Thames Water accept them.`);
-      } else add('OK', `${nm} is ${f0(dist)} mm from the base, more than 3 m: no build-over agreement needed.`);
+        add('Action', `${nm} ${gp.runs.length > 1 ? 'are' : 'is'} ${under ? 'under the base' : f0(dist) + ' mm from the base'}: Thames Water build-over agreement needed (within 3 m of a public sewer).`);
+        const sc = [gp.dia <= 150, maxInv < 2000, under <= 6000, !CH.some(c => clipLen(c.x - 1, c.y, c.x + 1, c.y, poly) > 0)];
+        add(sc.every(Boolean) ? 'Action' : 'Fail', `Self-certification: Ø ${gp.dia <= 150 ? '≤' : '>'} 150 mm, invert ${maxInv < 2000 ? 'under' : 'over'} 2 m, ${f0(under)} mm built over (limit 6 m), ${sc[3] ? 'no' : 'a'} chamber inside the base. Self-certification also asks for strip or trench-fill foundations taken to invert depth, so with pads plan on a full application unless Thames Water accept them.`);
+      } else add('OK', `${nm} ${gp.runs.length > 1 ? 'are' : 'is'} ${f0(dist)} mm from the base, more than 3 m: no build-over agreement needed.`);
       if (under > 6000) add('Fail', `${nm}: ${f0(under)} mm under the base. Thames Water allow 6 m unless an external manhole gives access.`);
-      if (d.dia > 225) add('Action', `${nm} is a larger sewer. Expect Thames Water to look at it individually.`);
-    } else if (d.type === 'lateral') {
-      add(dist <= 1000 ? 'Action' : 'OK', dist <= 1000 ? `${nm} is within 1 m of the base: build-over agreement needed for a public lateral drain.` : `${nm} is ${f0(dist)} mm from the base, more than 1 m: no build-over agreement needed.`);
-    } else add('OK', `${nm} is private: no Thames Water agreement, but Building Control will check the pad clearances and depths under Part H.`);
-  });
-  S.chambers.forEach((c, i) => {
+      if (gp.dia > 225) add('Action', `${nm}: larger sewer. Expect Thames Water to look at it individually.`);
+    } else if (gp.type === 'lateral') {
+      add(dist <= 1000 ? 'Action' : 'OK', dist <= 1000 ? `${nm} within 1 m of the base: build-over agreement needed for a public lateral drain.` : `${nm} ${f0(dist)} mm from the base, more than 1 m: no build-over agreement needed.`);
+    } else add('OK', `${nm}: private, so no Thames Water agreement, but Building Control will check the pad clearances and depths under Part H.`);
+  }
+  if (DR.some(d => d.survey)) add('Action', `Drain positions from the CCTV survey drawing are estimates (${esc(S.survey.name)}). Confirm the routes on site, for example with a cable avoidance tool or trial holes, before setting out.`);
+  CH.forEach((c, i) => {
     const inside = c.x > -c.size / 2 && c.x < span + c.size / 2 && c.y > -c.size / 2 && c.y < Math.max(L, Rr) + c.size / 2;
     const dist = Math.max(0, segPoly(c.x, c.y, c.x, c.y, poly) - c.size / 2);
     if (c.type === 'public') {
-      if (inside) add('Fail', `Chamber ${i + 1} is a public manhole inside the base. Thames Water don't allow manholes inside a structure, even with sealed covers: divert or move it.`);
-      else if (dist < 500) add('Fail', `Chamber ${i + 1} is a public manhole ${f0(dist)} mm from the base. Thames Water want 500 mm unless settlement is shown not to harm it.`);
-      else add('OK', `Chamber ${i + 1} (public manhole) is ${f0(dist)} mm clear of the base.`);
-    } else if (inside) add('Action', `Chamber ${i + 1} is a private chamber inside the base. Keep access with a removable floor hatch above it, or move it outside.`);
-    else add('OK', `Chamber ${i + 1} (private) is outside the base.`);
+      if (inside) add('Fail', `${c.label} is a public manhole inside the base. Thames Water don't allow manholes inside a structure, even with sealed covers: divert or move it.`);
+      else if (dist < 500) add('Fail', `${c.label} is a public manhole ${f0(dist)} mm from the base. Thames Water want 500 mm unless settlement is shown not to harm it.`);
+      else add('OK', `${c.label} (public manhole) is ${f0(dist)} mm clear of the base.`);
+    } else if (inside) add('Action', `${c.label} is a private chamber inside the base. Keep access with a removable floor hatch above it, or move it outside.`);
+    else add('OK', `${c.label} (private) is outside the base.`);
   });
   if (o.R && o.R.ok && o.lay) {
     const lay = o.lay, deep = lay.pads.filter(p => p.st.st === 'soft'), moved = lay.pads.filter(p => p.moved), clash = lay.pads.filter(p => p.st.st === 'hard');
-    if (S.drains.length || S.chambers.length) {
+    if (DR.length || CH.length) {
       if (o.fnd === 'pad' && !clash.length) add('OK', 'Every pad is at least 150 mm clear of pipes (500 mm from public manholes).');
       if (o.fnd === 'pad' && deep.length) add('Action', `Deepen ${deep.map(p => `${p.id} to ${f0(p.st.depth)} mm`).join(', ')}.`);
-      const br = lay.members.flatMap(m => m.spans.filter(s => s.crosses.length).map(s => `${m.name.toLowerCase()} spans ${f0(s.len)} mm over drain ${s.crosses.join(', ')} (max ${f0(m.Lmax)})`));
+      const br = lay.members.flatMap(m => m.spans.filter(s => s.crosses.length).map(s => `${m.name.toLowerCase()} spans ${f0(s.len)} mm over ${s.crosses.join(', ')} (max ${f0(m.Lmax)})`));
       if (br.length) add('OK', `Bridging: ${br.join('; ')}.`);
       if (moved.length) add('OK', `Pads moved off the standard spacing to clear drainage: ${moved.map(p => p.id).join(', ')}.`);
-      if (o.fnd === 'pad') add('OK', 'Pads used because drainage is within 500 mm of a footing.');
+      if (o.fnd === 'pad' && o.why.some(w => /drainage/.test(w))) add('OK', 'Pads used because drainage is within 500 mm of a footing.');
       else {
         const md = Math.min(...lay.pads.map(p => footDist(p.x, p.y)));
         add('OK', `Nearest drainage is ${f0(md)} mm from a screw footing (500 mm minimum), so screws are kept.`);
-        if (S.drains.some(d => d.type === 'public' && segPoly(d.x1, d.y1, d.x2, d.y2, poly) - d.dia / 2 <= 3000)) add('Action', 'Screws within 3 m of a public sewer: Thames Water\'s build-over specification only lists CFA piles (at least 1.5 m from the sewer), so confirm screws are acceptable with them as part of the build-over application.');
+        if (DR.some(d => d.type === 'public' && segPoly(d.x1, d.y1, d.x2, d.y2, poly) - d.dia / 2 <= 3000)) add('Action', 'Screws within 3 m of a public sewer: Thames Water\'s build-over specification only lists CFA piles (at least 1.5 m from the sewer), so confirm screws are acceptable with them as part of the build-over application.');
       }
     }
     lay.reviews.forEach(r => add('Review', `<strong>${r.id}</strong> ${esc(r.title)}. ${esc(r.detail)}`));
@@ -911,8 +1275,8 @@ function renderPlan(o) {
   const nb = v => v === '' || v == null ? null : +v, bL = nb(S.bL), bR = nb(S.bR), bF = nb(S.bF);
   let x0 = -600, x1 = span + 600, y0 = -500, y1 = P + 500;
   const pts = [];
-  S.drains.forEach(d => pts.push([d.x1, d.y1], [d.x2, d.y2]));
-  S.chambers.forEach(c => pts.push([c.x - c.size / 2, c.y - c.size / 2], [c.x + c.size / 2, c.y + c.size / 2]));
+  DR.forEach(d => pts.push([d.x1, d.y1], [d.x2, d.y2]));
+  CH.forEach(c => pts.push([c.x - c.size / 2, c.y - c.size / 2], [c.x + c.size / 2, c.y + c.size / 2]));
   if (bL !== null) pts.push([-bL, 0]); if (bR !== null) pts.push([span + bR, 0]); if (bF !== null) pts.push([0, P + bF]);
   for (const [x, y] of pts) { x0 = Math.min(x0, x - 300); x1 = Math.max(x1, x + 300); y1 = Math.max(y1, y + 300); y0 = Math.min(y0, y - 300); }
   const ts = clamp(Math.max(x1 - x0, y1 - y0) / 50, 90, 260);
@@ -924,7 +1288,7 @@ function renderPlan(o) {
   };
   const EDG = {L: [[0, 0], [0, L]], R: [[span, 0], [span, Rr]], F: [[0, L], [span, Rr]], W: [[0, 0], [span, 0]]};
   const X = {L: [], R: [], F: [], W: []}, crossed = new Set();
-  S.drains.forEach((d, i) => { for (const k in EDG) { const q = inter(EDG[k][0], EDG[k][1], [d.x1, d.y1], [d.x2, d.y2]); if (q) { X[k].push(k === 'L' || k === 'R' ? q[1] : q[0]); crossed.add(i); } } });
+  DR.forEach((d, i) => { for (const k in EDG) { const q = inter(EDG[k][0], EDG[k][1], [d.x1, d.y1], [d.x2, d.y2]); if (q) { X[k].push(k === 'L' || k === 'R' ? q[1] : q[0]); crossed.add(i); } } });
   const dL = x0 - ts * 2.6, dLd = dL - ts * 2.8, dL2 = (X.L.length ? dLd : dL) - ts * 3.4;
   const dR = x1 + ts * 2.6, dRd = dR + ts * 2.8, dR2 = (X.R.length ? dRd : dR) + ts * 3.4;
   const dF = y1 + ts * 2.6, dFd = dF + ts * 2.8, dF2 = (X.F.length ? dFd : dF) + ts * 3.4;
@@ -967,12 +1331,17 @@ function renderPlan(o) {
   g.push(`<rect x="${x0}" y="${-hw}" width="${x1 - x0}" height="${hw}" fill="url(#hatch)" stroke="#10223a" stroke-width="${lw * 1.5}"/>`);
   PL.block(x0, -hw, x1, 0);
   PL.add({text: 'HOUSE WALL', w: 600, pri: 0, cands: [{x: (x0 + x1) / 2, y: -hw - ts * .45, a: 'middle'}, {x: x0 + ts, y: -hw - ts * .45}]});
+  // survey drawing underlay
+  if (S.survey && S.survey.show && S.survey.img) {
+    const v = S.survey, a = v.rot * Math.PI / 180, c = Math.cos(a) * v.sc, sn = Math.sin(a) * v.sc;
+    g.push(`<image data-skip="1" href="${v.img}" x="0" y="0" width="${v.iw}" height="${v.ih}" preserveAspectRatio="none" opacity="${v.op}" transform="matrix(${c} ${sn} ${-sn} ${c} ${v.tx - c * v.cx + sn * v.cy} ${v.ty - sn * v.cx - c * v.cy})"/>`);
+  }
   // drainage zones
-  S.drains.forEach(d => {
+  DR.forEach(d => {
     g.push(`<line x1="${d.x1}" y1="${d.y1}" x2="${d.x2}" y2="${d.y2}" stroke="rgba(59,91,219,.13)" stroke-width="${d.dia + 2 * (1000 + HALF)}" stroke-linecap="round"/>`);
     g.push(`<line x1="${d.x1}" y1="${d.y1}" x2="${d.x2}" y2="${d.y2}" stroke="rgba(224,49,49,.22)" stroke-width="${d.dia + 2 * (150 + HALF)}" stroke-linecap="round"/>`);
   });
-  S.chambers.forEach(c => {
+  CH.forEach(c => {
     const e = (c.type === 'public' ? 500 : 150) + HALF, z = 1000 + HALF;
     g.push(`<rect x="${c.x - c.size / 2 - z}" y="${c.y - c.size / 2 - z}" width="${c.size + 2 * z}" height="${c.size + 2 * z}" rx="${z}" fill="rgba(59,91,219,.13)"/>`);
     g.push(`<rect x="${c.x - c.size / 2 - e}" y="${c.y - c.size / 2 - e}" width="${c.size + 2 * e}" height="${c.size + 2 * e}" rx="${e}" fill="rgba(224,49,49,.22)"/>`);
@@ -990,12 +1359,12 @@ function renderPlan(o) {
   const splits = lay.members.filter(m => m.id[0] === 'S');
   splits.forEach(m => { g.push(`<line x1="${m.A[0]}" y1="${m.A[1]}" x2="${m.B[0]}" y2="${m.B[1]}" stroke="#3d4f66" stroke-width="${ew}"/>`); PL.seg(m.A[0], m.A[1], m.B[0], m.B[1], ew); });
   // drains and chambers
-  S.drains.forEach((d, i) => {
-    g.push(`<line x1="${d.x1}" y1="${d.y1}" x2="${d.x2}" y2="${d.y2}" stroke="${BLUE}" stroke-width="${d.dia}" opacity=".85"/>`);
+  DR.forEach((d, i) => {
+    g.push(`<line x1="${d.x1}" y1="${d.y1}" x2="${d.x2}" y2="${d.y2}" stroke="${d.survey && d.use === 'foul' ? '#c92a2a' : BLUE}" stroke-width="${d.dia}" opacity=".85"/>`);
     g.push(`<line x1="${d.x1}" y1="${d.y1}" x2="${d.x2}" y2="${d.y2}" stroke="#fff" stroke-width="${lw}" stroke-dasharray="${ts * .6} ${ts * .4}"/>`);
     PL.seg(d.x1, d.y1, d.x2, d.y2, Math.max(d.dia, lw * 3));
   });
-  S.chambers.forEach(c => {
+  CH.forEach(c => {
     g.push(`<rect x="${c.x - c.size / 2}" y="${c.y - c.size / 2}" width="${c.size}" height="${c.size}" fill="#fff" stroke="${BLUE}" stroke-width="${lw * 2}"/><path d="M${c.x - c.size / 2} ${c.y - c.size / 2}l${c.size} ${c.size}m0 ${-c.size}l${-c.size} ${c.size}" stroke="${BLUE}" stroke-width="${lw}"/>`);
     PL.block(c.x - c.size / 2, c.y - c.size / 2, c.x + c.size / 2, c.y + c.size / 2);
   });
@@ -1007,7 +1376,7 @@ function renderPlan(o) {
   for (const p of lay.pads) {
     const bad = p.st.st === 'hard', deep = p.st.st === 'soft';
     const col = bad ? '#ffc9c9' : deep ? '#ffd8a8' : '#cfd5dc', sc = bad ? '#c92a2a' : deep ? DC : '#10223a';
-    const drag = p.fi !== undefined ? ` data-pad="${p.m}:${p.fi}" style="cursor:grab"` : '';
+    const drag = (p.fi !== undefined ? ` data-pad="${p.m}:${p.fi}" style="cursor:grab"` : '') + ' data-pp="1"';
     if (fnd === 'pile') g.push(`<g${drag}><circle cx="${p.x}" cy="${p.y}" r="170" fill="${bad ? '#ffc9c9' : '#fff'}" stroke="${bad ? '#c92a2a' : '#10223a'}" stroke-width="${lw * 2}"/><path d="M${p.x - 170} ${p.y}h340M${p.x} ${p.y - 170}v340" stroke="#10223a" stroke-width="${lw}"/></g>`);
     else g.push(`<g${drag}><rect x="${p.x - HALF}" y="${p.y - HALF}" width="450" height="450" fill="${col}" stroke="${sc}" stroke-width="${lw * 2}"/><circle cx="${p.x}" cy="${p.y}" r="40" fill="#10223a"/></g>`);
     const hb = fnd === 'pile' ? 175 : HALF; PL.block(p.x - hb, p.y - hb, p.x + hb, p.y + hb);
@@ -1041,19 +1410,20 @@ function renderPlan(o) {
     }
     PL.add({text: f0(len), c: col, k, w: 600, pri: 2.5, anchor: [mx, my], cands, note: `${note}: ${f0(len)} mm`});
   };
-  S.chambers.forEach((c, i) => {
-    const nmC = `${c.type === 'public' ? 'MH' : 'IC'} ${i + 1}`;
+  CH.forEach((c, i) => {
+    const nmC = c.label;
     const xe = Math.abs(c.x) <= Math.abs(c.x - span) ? 0 : span, fyc = fy(clamp(c.x, 0, span));
     const ye = Math.abs(c.y) <= Math.abs(c.y - fyc) ? 0 : fyc;
     dimLoc(xe, c.y, c.x, c.y, BLUE, `${nmC} from ${xe ? 'right' : 'left'} edge`);
     dimLoc(c.x, ye, c.x, c.y, BLUE, `${nmC} from ${ye ? 'front' : 'house wall'}`);
   });
   const poly = [[0, 0], [span, 0], [span, Rr], [0, L]];
-  S.drains.forEach((d, i) => {
+  DR.forEach((d, i) => {
+    if (d.survey) return;
     const ins = (x, y) => x > 0 && x < span && y > 0 && y < fy(x);
     for (const [x, y] of [[d.x1, d.y1], [d.x2, d.y2]]) if (ins(x, y)) {
       const xe = x <= span - x ? 0 : span, ye = y <= fy(x) - y ? 0 : fy(x);
-      dimLoc(xe, y, x, y, BLUE, `Drain ${i + 1} end from ${xe ? 'right' : 'left'} edge`); dimLoc(x, ye, x, y, BLUE, `Drain ${i + 1} end from ${ye ? 'front' : 'house wall'}`);
+      dimLoc(xe, y, x, y, BLUE, `${d.label} end from ${xe ? 'right' : 'left'} edge`); dimLoc(x, ye, x, y, BLUE, `${d.label} end from ${ye ? 'front' : 'house wall'}`);
     }
     if (crossed.has(i) || ins(d.x1, d.y1) || ins(d.x2, d.y2)) return;
     // clear distance from the frame to the pipe face
@@ -1063,7 +1433,7 @@ function renderPlan(o) {
       for (const [px, py] of [pa, pb]) { const r = ptSeg(px, py, d.x1, d.y1, d.x2, d.y2); const q = [d.x1 + (d.x2 - d.x1) * r.t, d.y1 + (d.y2 - d.y1) * r.t]; if (!best || r.d < best.d) best = {d: r.d, f: [px, py], q}; }
       for (const [qx, qy] of [[d.x1, d.y1], [d.x2, d.y2]]) { const r = ptSeg(qx, qy, pa[0], pa[1], pb[0], pb[1]); const f = [pa[0] + (pb[0] - pa[0]) * r.t, pa[1] + (pb[1] - pa[1]) * r.t]; if (!best || r.d < best.d) best = {d: r.d, f, q: [qx, qy]}; }
     }
-    if (best && best.d < 6000) { const ux = (best.f[0] - best.q[0]) / best.d, uy = (best.f[1] - best.q[1]) / best.d; dimLoc(best.f[0], best.f[1], best.q[0] + ux * d.dia / 2, best.q[1] + uy * d.dia / 2, BLUE, `Base to drain ${i + 1}`); }
+    if (best && best.d < 6000) { const ux = (best.f[0] - best.q[0]) / best.d, uy = (best.f[1] - best.q[1]) / best.d; dimLoc(best.f[0], best.f[1], best.q[0] + ux * d.dia / 2, best.q[1] + uy * d.dia / 2, BLUE, `Base to ${d.name}`); }
   });
   const fx = [0, ...fp.map(p => p.x), span];
   chainH(fx, dF, fx.map(x => fy(x) + HALF), 1);
@@ -1091,8 +1461,9 @@ function renderPlan(o) {
     PL.add({parts: full || parts, alts: full ? [parts] : [], w: 600, k: .9, pri: 2, anchor: [p.x, p.y], cands: order.split(' ').map(k => around[k]).concat(far), note: `${p.id}${p.st.st === 'soft' ? ` deepened to ${f0(p.st.depth)} mm` : ''}${clr ? `, ${f0(clr.c)} mm clear of ${clr.name}` : ''}`});
   }
   // drain, chamber and boundary labels
-  S.drains.forEach((d, i) => {
-    const txt = `Drain ${i + 1}: Ø${f0(d.dia)} ${DTYPE[d.type].toLowerCase()}, invert ${f0(d.i1)}–${f0(d.i2)} deep`;
+  DR.forEach((d, i) => {
+    if (d.survey && Math.hypot(d.x2 - d.x1, d.y2 - d.y1) < 1200) return;
+    const txt = d.survey ? `${d.label}: Ø${f0(d.dia)} ${d.use}, invert ≈${f0(d.i1)} (survey)` : `${d.label}: Ø${f0(d.dia)} ${DTYPE[d.type].toLowerCase()}, invert ${f0(d.i1)}–${f0(d.i2)} deep`;
     const cands = [], flat = Math.abs(d.x2 - d.x1) >= Math.abs(d.y2 - d.y1);
     for (const t of [.12, .88, .3, .7, .5, .05, .95, .2, .8, .4, .6]) for (const sd of [-1, 1]) {
       const x = d.x1 + (d.x2 - d.x1) * t, y = d.y1 + (d.y2 - d.y1) * t;
@@ -1100,12 +1471,12 @@ function renderPlan(o) {
       if (flat) { const off = d.dia / 2 + ts * .25 + slope * ts * 3; cands.push({x, y: y + sd * off + (sd > 0 ? ts * .65 : -ts * .1), a: 'middle'}); }
       else { const off = d.dia / 2 + ts * .3 + slope * ts * 3; cands.push({x: x + sd * off, y: y + ts * .3, a: sd > 0 ? 'start' : 'end'}); }
     }
-    PL.add({text: txt, alts: [`Drain ${i + 1}: Ø${f0(d.dia)}, invert ${f0(d.i1)}–${f0(d.i2)}`, `D${i + 1} Ø${f0(d.dia)}`], note: txt, c: BLUE, w: 600, k: .8, pri: 3, cands, anchor: [d.x1, d.y1]});
+    PL.add({text: txt, alts: [`${d.label}: Ø${f0(d.dia)}, invert ${f0(d.i1)}–${f0(d.i2)}`, `${d.short} Ø${f0(d.dia)}`, d.short], note: txt, c: BLUE, w: 600, k: .8, pri: d.survey ? 4 : 3, cands, anchor: [d.x1, d.y1]});
   });
-  S.chambers.forEach((c, i) => {
+  CH.forEach((c, i) => {
     const h = c.size / 2 + ts * .3;
-    const lab = `${c.type === 'public' ? 'MH' : 'IC'} ${i + 1}, invert ${f0(c.depth)} deep`;
-    PL.add({text: lab, alts: [`${c.type === 'public' ? 'MH' : 'IC'} ${i + 1} IL ${f0(c.depth)}`, `${c.type === 'public' ? 'MH' : 'IC'} ${i + 1}`], note: lab, c: BLUE, w: 600, k: .8, pri: 3, anchor: [c.x, c.y],
+    const lab = `${c.label}, invert ${f0(c.depth)} deep`;
+    PL.add({text: lab, alts: [`${c.label} IL ${f0(c.depth)}`, c.short], note: lab, c: BLUE, w: 600, k: .8, pri: 3, anchor: [c.x, c.y],
       cands: [{x: c.x + h, y: c.y + ts * .3}, {x: c.x - h, y: c.y + ts * .3, a: 'end'}, {x: c.x, y: c.y + h + ts * .7, a: 'middle'}, {x: c.x, y: c.y - h, a: 'middle'},
         {x: c.x + h, y: c.y - h}, {x: c.x - h, y: c.y - h, a: 'end'}, {x: c.x + h, y: c.y + h + ts * .7}, {x: c.x - h, y: c.y + h + ts * .7, a: 'end'},
         {x: c.x + h + ts, y: c.y + ts * .3}, {x: c.x - h - ts, y: c.y + ts * .3, a: 'end'}]});
@@ -1135,7 +1506,7 @@ function renderPlan(o) {
       else cands.push({x: ax, y: up(ay, .74), a: 'middle'}, {x: ax, y: dn(ay, .74), a: 'middle'});
     }
     PL.add({text: `bridges ${f0(s.len)} (max ${f0(m.Lmax)})`, alts: [`bridges ${f0(s.len)}`], c: '#2b8a3e', w: 600, k: .74, pri: 6, cands, anchor: m.at((s.t0 + s.t1) / 2),
-      note: `${m.name} bridges drain ${s.crosses.join(', ')}: ${f0(s.len)} mm span, ${f0(m.Lmax)} mm max`});
+      note: `${m.name} bridges ${s.crosses.join(', ')}: ${f0(s.len)} mm span, ${f0(m.Lmax)} mm max`});
   }));
   // member labels
   const fm = lay.members.find(m => m.id === 'F');
@@ -1178,10 +1549,18 @@ function renderPlan(o) {
     }
   }
   // title line along the bottom, kept clear first
-  const tb = `FOUNDATION PLAN · ${fnd === 'pile' ? 'GROUND SCREWS' : 'CONCRETE PADS 450 × 450 × 450'} · ${lay.pads.length} NO. · DIMENSIONS IN MM TO CENTRES · INDICATIVE`;
+  const tb = `${S.job ? S.job.toUpperCase().slice(0, 60) + ' · ' : ''}FOUNDATION PLAN · ${fnd === 'pile' ? 'GROUND SCREWS' : 'CONCRETE PADS 450 × 450 × 450'} · ${lay.pads.length} NO. · DIMENSIONS IN MM TO CENTRES · INDICATIVE`;
   PL.add({text: tb, w: 600, k: .78, pri: 0, cands: [{x: VB[0] + ts, y: VB[1] + VB[3] - ts * .9}]});
   const placed = PL.run(ts);
   g.push(placed.svg);
+  // survey move / rotate handles and calibration points
+  if (S.survey && (S.survey.show || S.survey.on) && S.survey.segs) {
+    const v = S.survey, a = v.rot * Math.PI / 180, R = ts * 6, hx = v.tx + Math.cos(a) * R, hy = v.ty + Math.sin(a) * R, VC = '#9c36b5';
+    g.push(`<line data-skip="1" x1="${v.tx}" y1="${v.ty}" x2="${hx}" y2="${hy}" stroke="${VC}" stroke-width="${lw * 1.5}" stroke-dasharray="${ts * .4} ${ts * .3}"/>`);
+    g.push(`<g data-h="svm" data-skip="1" style="cursor:move"><circle cx="${v.tx}" cy="${v.ty}" r="${ts * .8}" fill="${VC}" stroke="#fff" stroke-width="${lw * 2}"/><path d="M${v.tx - ts * .45} ${v.ty}h${ts * .9}M${v.tx} ${v.ty - ts * .45}v${ts * .9}" stroke="#fff" stroke-width="${lw * 1.6}"/></g>`);
+    g.push(`<circle data-h="svr" data-skip="1" cx="${hx}" cy="${hy}" r="${ts * .6}" fill="#fff" stroke="${VC}" stroke-width="${lw * 2.4}" style="cursor:grab"/>`);
+  }
+  if (CAL) CAL.pts.forEach(([x, y], i) => g.push(`<g data-skip="1"><path d="M${x - ts * .6} ${y - ts * .6}L${x + ts * .6} ${y + ts * .6}M${x - ts * .6} ${y + ts * .6}L${x + ts * .6} ${y - ts * .6}" stroke="#9c36b5" stroke-width="${lw * 2.4}"/><text x="${x + ts * .7}" y="${y - ts * .5}" font-size="${ts}" fill="#9c36b5" font-weight="600">${i + 1}</text></g>`));
   // drag handles for drains and chambers
   S.drains.forEach((d, i) => { for (const e of [1, 2]) g.push(`<circle data-h="d${i}-${e}" cx="${d['x' + e]}" cy="${d['y' + e]}" r="${ts * .7}" fill="${BLUE}" stroke="#fff" stroke-width="${lw * 2}" style="cursor:grab"/>`); });
   S.chambers.forEach((c, i) => g.push(`<circle data-h="c${i}" cx="${c.x}" cy="${c.y}" r="${ts * .6}" fill="${BLUE}" stroke="#fff" stroke-width="${lw * 2}" style="cursor:grab"/>`));
@@ -1197,8 +1576,139 @@ function run() {
   try { localStorage.setItem('basecalc-v1', JSON.stringify(S)); } catch (e) {}
 }
 
+// ---------- CAD export (DXF, millimetres, y up) ----------
+const LAYER_OF = {'#d9480f': 'DIMENSIONS', '#3b5bdb': 'DRAINAGE', '#c92a2a': 'DRAINAGE', '#7048e8': 'BOUNDARY', '#c2255c': 'REVIEW', '#aab6c4': 'JOISTS', '#3d4f66': 'FRAME', '#10223a': 'FRAME', '#2b8a3e': 'NOTES', '#53647a': 'NOTES'};
+const LAYERS = [['FRAME', 8], ['PADS', 7], ['PAD-LABELS', 7], ['DIMENSIONS', 30], ['DRAINAGE', 5], ['BOUNDARY', 6], ['REVIEW', 6], ['JOISTS', 9], ['NOTES', 3], ['HOUSE', 8], ['TEXT', 7], ['SCHEDULE', 7]];
+function dxfText(t) {
+  return String(t).replace(/ ?↓/g, ' depth ').replace(/≈/g, '~').replace(/[–—]/g, '-').replace(/·/g, '-').replace(/×/g, 'x').replace(/→/g, '>').replace(/Ø/g, '%%c').replace(/°/g, '%%d').replace(/±/g, '%%p').replace(/[^\x20-\x7e]/g, c => '\\U+' + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
+}
+function buildDxf() {
+  const svgEl = $('plan'), out = [], n = v => (Math.round(v * 1000) / 1000).toString();
+  const P = (...kv) => { for (let i = 0; i < kv.length; i += 2) out.push(String(kv[i]), typeof kv[i + 1] === 'number' ? n(kv[i + 1]) : String(kv[i + 1])); };
+  let ext = [Infinity, Infinity, -Infinity, -Infinity];
+  const grow = (x, y) => { ext = [Math.min(ext[0], x), Math.min(ext[1], -y), Math.max(ext[2], x), Math.max(ext[3], -y)]; };
+  const ents = [];
+  const line = (x1, y1, x2, y2, l) => { grow(x1, y1); grow(x2, y2); ents.push(['LINE', l, x1, y1, x2, y2]); };
+  const pline = (pts, closed, l) => { if (pts.length < 2) return; pts.forEach(p => grow(p.x, p.y)); ents.push(['PL', l, pts, closed]); };
+  const circle = (x, y, r, l) => { grow(x - r, y - r); grow(x + r, y + r); ents.push(['CIRCLE', l, x, y, r]); };
+  const text = (x, y, h, s, rot, al, l) => { grow(x, y); ents.push(['TEXT', l, x, y, h, s, rot, al]); };
+  const col = el => { const c = (el.getAttribute('stroke') || el.getAttribute('fill') || '').toLowerCase(); return c; };
+  const layerFor = (el, def) => el.closest('[data-pp]') ? 'PADS' : (el.getAttribute('fill') || '').startsWith('url(') ? 'HOUSE' : LAYER_OF[col(el)] || def;
+  for (const el of svgEl.querySelectorAll('line,rect,circle,path,text')) {
+    if (el.closest('defs,[data-skip],[data-h]')) continue;
+    const st = el.getAttribute('stroke') || '';
+    if (st.startsWith('rgba') || (el.getAttribute('fill') || '').startsWith('rgba')) continue;
+    if (['#f08c00', '#e8590c', '#9c36b5', '#fff', '#ffffff', 'white'].includes(col(el))) continue;
+    const A = k => +el.getAttribute(k);
+    if (el.tagName === 'line') line(A('x1'), A('y1'), A('x2'), A('y2'), layerFor(el, 'FRAME'));
+    else if (el.tagName === 'rect') {
+      if (!st || st === 'none') continue;
+      const x = A('x'), y = A('y'), w = A('width'), h = A('height');
+      pline([{x, y}, {x: x + w, y}, {x: x + w, y: y + h}, {x, y: y + h}], true, layerFor(el, 'FRAME'));
+    } else if (el.tagName === 'circle') { if (st && st !== 'none') circle(A('cx'), A('cy'), A('r'), layerFor(el, 'FRAME')); }
+    else if (el.tagName === 'path') {
+      const tk = (el.getAttribute('d') || '').match(/[a-zA-Z]|-?\d*\.?\d+(?:e[-+]?\d+)?/g) || [];
+      let i = 0, cmd = '', x = 0, y = 0, sx = 0, sy = 0, pts = [];
+      const flush = closed => { if (pts.length > 1) pline(pts, closed, layerFor(el, 'FRAME')); pts = []; };
+      const num = () => +tk[i++];
+      while (i < tk.length) {
+        if (/[a-zA-Z]/.test(tk[i])) cmd = tk[i++];
+        const c = cmd.toLowerCase(), rel = cmd !== cmd.toUpperCase();
+        if (c === 'm') { flush(false); x = (rel ? x : 0) + num(); y = (rel ? y : 0) + num(); sx = x; sy = y; pts.push({x, y}); cmd = rel ? 'l' : 'L'; }
+        else if (c === 'l') { x = (rel ? x : 0) + num(); y = (rel ? y : 0) + num(); pts.push({x, y}); }
+        else if (c === 'h') { x = (rel ? x : 0) + num(); pts.push({x, y}); }
+        else if (c === 'v') { y = (rel ? y : 0) + num(); pts.push({x, y}); }
+        else if (c === 'a') {
+          const r = num(); num(); num(); const large = num(), sweep = num(), nx = (rel ? x : 0) + num(), ny = (rel ? y : 0) + num();
+          const ch = Math.hypot(nx - x, ny - y), th = 2 * Math.asin(Math.min(1, ch / (2 * r))), ang = large ? 2 * Math.PI - th : th;
+          if (pts.length) pts[pts.length - 1].b = (sweep ? 1 : -1) * Math.tan(ang / 4);
+          x = nx; y = ny; pts.push({x, y});
+        } else if (c === 'z') { if (pts.length && Math.hypot(pts[pts.length - 1].x - sx, pts[pts.length - 1].y - sy) < 1e-6) pts.pop(); flush(true); x = sx; y = sy; }
+        else i++;
+      }
+      flush(false);
+    } else if (el.tagName === 'text') {
+      const s = el.textContent.trim(); if (!s) continue;
+      const fs = A('font-size'), tr = (el.getAttribute('transform') || '').match(/rotate\(([-\d.]+)/), rot = tr ? -(+tr[1]) : 0;
+      const an = el.getAttribute('text-anchor'), al = an === 'middle' ? 1 : an === 'end' ? 2 : 0;
+      const t1 = el.querySelector('tspan'), c = ((t1 && t1.getAttribute('fill')) || el.getAttribute('fill') || '').toLowerCase();
+      const lay = el.closest('[data-pp]') ? 'PADS' : /^[PS]\d+/.test(s) && c === '#10223a' ? 'PAD-LABELS' : LAYER_OF[c] && LAYER_OF[c] !== 'FRAME' ? LAYER_OF[c] : 'TEXT';
+      text(A('x'), A('y'), fs * .72, s, rot, al, lay);
+    }
+  }
+  // pad schedule and title under the plan
+  if (RES && RES.lay) {
+    const lay = RES.lay, h = Math.max(120, (ext[2] - ext[0]) / 90), x0 = ext[0], y0 = -ext[1] + h * 4;
+    const rows = [[S.job ? S.job : 'Base foundation plan', ''], [`${lay.pads.length} ${RES.fnd === 'pile' ? 'ground screws' : 'concrete pads 450 x 450'} - dimensions in mm to centres - indicative, check before construction`, ''], ['', ''], ['ID   Member                X        Y        Underside   Note', '']];
+    for (const p of lay.pads) rows.push([`${p.id.padEnd(5)}${p.mname.replace(' beam', '').padEnd(22)}${String(Math.round(p.x)).padStart(6)}   ${String(Math.round(p.y)).padStart(6)}   ${RES.fnd === 'pile' ? 'screw' : String(p.st.depth || +S.padD).padStart(6)}      ${p.kind === 'cant' ? 'cantilever support - review' : p.st.st === 'soft' ? 'deepened for drainage' : p.hand ? 'moved by hand' : ''}`, '']);
+    for (const r of lay.reviews) rows.push([`${r.id}  ${r.title}`, '']);
+    rows.forEach(([t], k) => { if (t) text(x0, y0 + k * h * 1.7, k === 0 ? h * 1.6 : h, t, 0, 0, 'SCHEDULE'); });
+  }
+  // write R12 DXF
+  P(0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 9, '$INSBASE', 10, 0, 20, 0, 30, 0, 9, '$EXTMIN', 10, ext[0], 20, ext[1], 30, 0, 9, '$EXTMAX', 10, ext[2], 20, ext[3], 30, 0, 9, '$MEASUREMENT', 70, 1, 0, 'ENDSEC');
+  P(0, 'SECTION', 2, 'TABLES');
+  P(0, 'TABLE', 2, 'LTYPE', 70, 1, 0, 'LTYPE', 2, 'CONTINUOUS', 70, 0, 3, 'Solid line', 72, 65, 73, 0, 40, 0, 0, 'ENDTAB');
+  P(0, 'TABLE', 2, 'LAYER', 70, LAYERS.length);
+  for (const [nm, c] of LAYERS) P(0, 'LAYER', 2, nm, 70, 0, 62, c, 6, 'CONTINUOUS');
+  P(0, 'ENDTAB');
+  P(0, 'TABLE', 2, 'STYLE', 70, 1, 0, 'STYLE', 2, 'STANDARD', 70, 0, 40, 0, 41, 1, 50, 0, 71, 0, 42, 2.5, 3, 'txt', 4, '', 0, 'ENDTAB');
+  P(0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES');
+  for (const e of ents) {
+    if (e[0] === 'LINE') P(0, 'LINE', 8, e[1], 10, e[2], 20, -e[3], 30, 0, 11, e[4], 21, -e[5], 31, 0);
+    else if (e[0] === 'CIRCLE') P(0, 'CIRCLE', 8, e[1], 10, e[2], 20, -e[3], 30, 0, 40, e[4]);
+    else if (e[0] === 'PL') {
+      P(0, 'POLYLINE', 8, e[1], 66, 1, 10, 0, 20, 0, 30, 0, 70, e[3] ? 1 : 0);
+      for (const q of e[2]) { P(0, 'VERTEX', 8, e[1], 10, q.x, 20, -q.y, 30, 0); if (q.b) P(42, q.b); }
+      P(0, 'SEQEND', 8, e[1]);
+    } else if (e[0] === 'TEXT') {
+      const [, l, x, y, h, s, rot, al] = e;
+      P(0, 'TEXT', 8, l, 10, x, 20, -y, 30, 0, 40, h, 1, dxfText(s), 50, rot, 7, 'STANDARD');
+      if (al) P(72, al, 11, x, 21, -y, 31, 0);
+    }
+  }
+  P(0, 'ENDSEC', 0, 'EOF');
+  return out.join('\r\n') + '\r\n';
+}
+// minimal zip (stored) for the Claude download allowlist, which takes .zip but not .dxf
+function makeZip(files) {
+  const T = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; T[n] = c >>> 0; }
+  const crc = d => { let c = 0xFFFFFFFF; for (const b of d) c = T[(c ^ b) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  const parts = [], cen = []; let off = 0;
+  const le = (v, n) => { const a = new Uint8Array(n); for (let i = 0; i < n; i++) a[i] = (v >>> (8 * i)) & 255; return a; };
+  for (const f of files) {
+    const name = new TextEncoder().encode(f.name), c = crc(f.data), sz = f.data.length;
+    const head = [le(0x04034b50, 4), le(20, 2), le(0, 2), le(0, 2), le(0, 2), le(0x21, 2), le(c, 4), le(sz, 4), le(sz, 4), le(name.length, 2), le(0, 2), name];
+    const hl = head.reduce((t, a) => t + a.length, 0);
+    parts.push(...head, f.data);
+    cen.push(le(0x02014b50, 4), le(20, 2), le(20, 2), le(0, 2), le(0, 2), le(0, 2), le(0x21, 2), le(c, 4), le(sz, 4), le(sz, 4), le(name.length, 2), le(0, 2), le(0, 2), le(0, 2), le(0, 2), le(0, 4), le(off, 4), name);
+    off += hl + sz;
+  }
+  const cl = cen.reduce((t, a) => t + a.length, 0);
+  const all = [...parts, ...cen, le(0x06054b50, 4), le(0, 2), le(0, 2), le(files.length, 2), le(files.length, 2), le(cl, 4), le(off, 4), le(0, 2)];
+  const out = new Uint8Array(all.reduce((t, a) => t + a.length, 0)); let p = 0; for (const a of all) { out.set(a, p); p += a.length; }
+  return out;
+}
+let DLNS = null;
+(async () => { try { if (window.claude && window.claude.use) DLNS = await window.claude.use('downloads'); } catch (e) {} })();
+const fileBase = () => ((S.job || 'Base foundation plan').replace(/[^A-Za-z0-9 ._-]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Base foundation plan').slice(0, 80);
+async function exportDxf() {
+  const msg = $('dxfMsg');
+  if (!RES || !RES.lay) { msg.textContent = 'Fix the inputs first: there is no plan to export.'; return; }
+  const dxf = buildDxf(), name = fileBase();
+  if (DLNS) {
+    try { await DLNS.save({filename: name + ' DXF.zip', data: makeZip([{name: name + '.dxf', data: new TextEncoder().encode(dxf)}])}); msg.textContent = 'Saved. Unzip it and open the DXF in your CAD software.'; }
+    catch (e) { msg.textContent = e && e.code === 'declined' ? 'Download cancelled.' : 'Downloads aren\'t available in this view. Open the shared GitHub copy to download.'; }
+    return;
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([dxf], {type: 'application/dxf'})); a.download = name + '.dxf';
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  msg.textContent = 'DXF downloaded.';
+}
+
 // ---------- events ----------
 $('form').addEventListener('input', e => {
+  if (e.target.id === 'svFile') { const f = e.target.files && e.target.files[0]; if (f) loadSurvey(f); e.target.value = ''; return; }
+  if (e.target.closest('#svPanel')) { svInput(e.target); return; }
   const it = e.target.closest('.item');
   if (it && e.target.dataset.f) {
     const arr = it.dataset.d !== undefined ? S.drains : S.chambers, idx = +(it.dataset.d ?? it.dataset.c), f = e.target.dataset.f;
@@ -1209,18 +1719,50 @@ $('form').addEventListener('input', e => {
 $('form').addEventListener('submit', e => e.preventDefault());
 $('form').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'svDel') { S.survey = null; SV = null; CAL = null; drawSurvey(); run(); return; }
+  if (b.dataset.sv) { svButton(b.dataset.sv); return; }
   if (b.dataset.p !== undefined) { S = structuredClone(PRESETS[+b.dataset.p][1]); S.ov = {}; toForm(); run(); }
   if (b.dataset.del) { const k = b.dataset.del; (k[0] === 'd' ? S.drains : S.chambers).splice(+k.slice(1), 1); drawItems(); run(); }
   if (b.id === 'addDrain') { S.drains.push({type: 'private', dia: 100, x1: -1000, y1: Math.round(+S.left / 2 / 10) * 10, x2: +S.span + 1000, y2: Math.round(+S.left / 2 / 10) * 10, i1: 600, i2: 700}); drawItems(); run(); }
   if (b.id === 'addCh') { S.chambers.push({type: 'private', x: Math.round(+S.span / 2), y: +S.left + 1000, size: 450, depth: 600}); drawItems(); run(); }
 });
+function svInput(t) {
+  const v = S.survey; if (!v) return;
+  if (t.id === 'svPage') { useDrawing(+t.value); return; }
+  if (t.dataset.cfg) { const [u, f] = t.dataset.cfg.split('.'); v.cfg[u][f] = t.type === 'number' ? (+t.value || 0) : t.value; }
+  else if (t.id === 'svOn') v.on = t.checked; else if (t.id === 'svShow') v.show = t.checked; else if (t.id === 'svNear') v.near = t.checked;
+  else if (t.id === 'svOp') v.op = +t.value;
+  else if (t.id === 'svX') v.tx = +t.value || 0; else if (t.id === 'svY') v.ty = +t.value || 0; else if (t.id === 'svRot') v.rot = +t.value || 0;
+  else if (t.id === 'svW') { const w = +t.value; if (w > 0.5) v.sc = w * 1000 / v.iw; }
+  else if (t.id === 'svCalS') { if (t.value) $('svCalD').value = t.value; return; }
+  else return;
+  run();
+}
+function svButton(k) {
+  const v = S.survey; if (!v) return;
+  if (k === 'rl' || k === 'rr') v.rot = ((v.rot + (k === 'rr' ? 90 : -90) + 540) % 360) - 180;
+  if (k === 'ctr') { v.tx = +S.span / 2; v.ty = Math.max(+S.left, +S.right) / 2; }
+  if (k === 'cal') { CAL = {pts: []}; $('svCal').hidden = false; $('svCalMsg').textContent = 'Click two points on the survey drawing whose real distance you know, such as the two ends of a surveyed section.'; run(); return; }
+  if (k === 'calx') { CAL = null; $('svCal').hidden = true; run(); return; }
+  if (k === 'calok') {
+    const d = +$('svCalD').value;
+    if (!CAL || CAL.pts.length < 2 || !(d > 0)) { $('svCalMsg').textContent = 'Click two points on the plan, then enter the real distance between them.'; return; }
+    const [a, b] = CAL.pts, cur = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (cur < 1) return;
+    const pa = svInv(a[0], a[1]); v.sc *= d / cur; const na = svT(pa[0], pa[1]); v.tx += a[0] - na[0]; v.ty += a[1] - na[1];
+    v.scaleFrom = 'two points you picked'; CAL = null;
+  }
+  drawSurvey(); run();
+}
 const svg = $('plan');
 const toMM = ev => { const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY; const p = pt.matrixTransform(svg.getScreenCTM().inverse()); return [Math.round(p.x / 10) * 10, Math.round(p.y / 10) * 10]; };
 svg.addEventListener('pointerdown', ev => {
+  if (CAL && CAL.pts.length < 2) { const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY; const q = pt.matrixTransform(svg.getScreenCTM().inverse()); CAL.pts.push([q.x, q.y]); if (CAL.pts.length === 2) $('svCalMsg').textContent = `Points ${f0(Math.hypot(CAL.pts[1][0] - CAL.pts[0][0], CAL.pts[1][1] - CAL.pts[0][1]))} mm apart at the current scale. Enter the real distance:`; run(); ev.preventDefault(); return; }
   const h = ev.target.closest('[data-h],[data-pad]'); if (!h) return;
+  if (h.dataset.h === 'svm') { const [x, y] = toMM(ev); DRAGOFF = [S.survey.tx - x, S.survey.ty - y]; }
   dragging = h.dataset.h || 'p:' + h.dataset.pad; svg.setPointerCapture(ev.pointerId); ev.preventDefault();
 });
-let raf = 0;
+let raf = 0, DRAGOFF = [0, 0];
 svg.addEventListener('pointermove', ev => {
   if (!dragging) return;
   const [x, y] = toMM(ev);
@@ -1247,15 +1789,19 @@ svg.addEventListener('pointermove', ev => {
     }
     DRAGINFO = {mid, targets, hint, i};
     if (t !== free[i]) { free[i] = t; S.ov = S.ov || {}; S.ov[mid] = {sig: m.sig, ts: free, auto: m.auto}; }
-  } else if (dragging[0] === 'd') { const [i, e] = dragging.slice(1).split('-'); S.drains[+i]['x' + e] = x; S.drains[+i]['y' + e] = y; }
+  } else if (dragging === 'svm') { S.survey.tx = x + DRAGOFF[0]; S.survey.ty = y + DRAGOFF[1]; }
+  else if (dragging === 'svr') { let a = Math.atan2(y - S.survey.ty, x - S.survey.tx) * 180 / Math.PI; const r90 = Math.round(a / 90) * 90; if (Math.abs(a - r90) < 3) a = r90; S.survey.rot = Math.round(a * 2) / 2; }
+  else if (dragging[0] === 'd') { const [i, e] = dragging.slice(1).split('-'); S.drains[+i]['x' + e] = x; S.drains[+i]['y' + e] = y; }
   else { S.chambers[+dragging.slice(1)].x = x; S.chambers[+dragging.slice(1)].y = y; }
   if (!raf) raf = requestAnimationFrame(() => { raf = 0; run(); });
 });
-const endDrag = () => { if (!dragging) return; dragging = null; DRAGINFO = null; drawItems(); run(); };
+const endDrag = () => { if (!dragging) return; const was = dragging; dragging = null; DRAGINFO = null; drawItems(); if (was === 'svm' || was === 'svr') drawSurvey(); run(); };
 svg.addEventListener('pointerup', endDrag); svg.addEventListener('pointercancel', endDrag);
 
 const say = t => { $('copied').textContent = t; setTimeout(() => $('copied').textContent = '', 2500); };
 $('resetPads').addEventListener('click', () => { S.ov = {}; run(); });
+$('dxfBtn').addEventListener('click', exportDxf);
+window.__dxf = buildDxf;
 $('copySvg').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${svg.getAttribute('viewBox')}">${svg.innerHTML}</svg>`); say('Plan copied as SVG'); } catch (e) { say('Copy was blocked'); }
 });
