@@ -44,7 +44,8 @@ label{display:block;font-size:14px;color:var(--mute);margin-bottom:4px}
 </style>
 <header id="top"><div class="wrap">
 <h1>Base foundation calculator</h1>
-<p class="lead">Steel base frame on adjustable jacks. Pads or ground screws are chosen for you from the size, boundaries and drainage, and the plan below is set out to suit.</p>
+<p class="lead">Steel base frame on adjustable jacks. Pads or ground screws are chosen for you from the size, boundaries and drainage, and the plan below is set out to suit. Drag a pad along its beam to adjust it.</p>
+<label class="sw"><input type="checkbox" id="eng">Show engineering detail</label>
 <div id="verdict"><div><div id="vbig">–</div><ul id="vwhy"></ul></div><div id="figs"></div></div>
 </div></header>
 
@@ -67,6 +68,9 @@ legend{font-family:Outfit,sans-serif;font-weight:600;font-size:17px;padding:0 6p
 #legend{display:flex;flex-wrap:wrap;gap:6px 14px;padding:8px 12px;border-top:1px solid #d6dee8;font-size:13px;color:#10223a}
 #legend i{display:inline-block;width:14px;height:14px;vertical-align:-2px;margin-right:5px;border-radius:2px}
 #plantools{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}#plantools button{font-size:14px}
+#pnotes ol{margin:8px 0 0;padding:8px 12px 8px 32px;border:1px solid var(--line);border-radius:10px;font-size:14px}#pnotes:empty{display:none}
+.sw{display:inline-flex;align-items:center;gap:8px;min-height:44px;font-weight:600;color:#10223a;margin:0}.sw input{width:22px;height:22px;min-height:22px}
+body.simple .eng{display:none}body.simple .cols.has-eng{grid-template-columns:minmax(0,1fr)}
 @media(max-width:900px){#work{grid-template-columns:minmax(0,1fr)}#planbox{position:static;order:-1}}
 </style>
 <main>
@@ -123,7 +127,8 @@ legend{font-family:Outfit,sans-serif;font-weight:600;font-size:17px;padding:0 6p
 <span><i style="background:rgba(59,91,219,.14)"></i>Pad may need deepening</span>
 <span><i style="background:none;border-top:2px dashed #7048e8;height:0;margin-top:6px"></i>Boundary</span>
 </div></div>
-<div id="plantools"><button type="button" id="copySvg">Copy plan as SVG</button><button type="button" id="copySch">Copy pad schedule</button><span id="copied" class="hint" aria-live="polite" style="align-self:center"></span></div>
+<div id="pnotes"></div>
+<div id="plantools"><button type="button" id="resetPads" hidden>Reset pad positions</button><button type="button" id="copySvg">Copy plan as SVG</button><button type="button" id="copySch">Copy pad schedule</button><span id="copied" class="hint" aria-live="polite" style="align-self:center"></span></div>
 </div>
 </section>
 
@@ -137,16 +142,16 @@ legend{font-family:Outfit,sans-serif;font-weight:600;font-size:17px;padding:0 6p
 details{border-top:1px solid var(--line);padding-top:12px}summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
 .num{font-variant-numeric:tabular-nums;white-space:nowrap}
 </style>
-<section class="band"><div class="wrap cols">
-<div><h2>Structural checks</h2><div class="scroll"><table id="checks"></table></div>
+<section class="band"><div class="wrap cols has-eng">
+<div class="eng"><h2>Structural checks</h2><div class="scroll"><table id="checks"></table></div>
 <h3 style="margin-top:20px">Frame members</h3><div class="scroll"><table id="members" class="stack"></table></div>
 <p class="hint" id="memnote"></p></div>
 <div><h2>Pad and screw schedule</h2><table id="sched" class="stack"></table><p class="hint">Coordinates in mm to centres: X from the left edge line along the house wall, Y out from the house wall.</p></div>
 </div></section>
 
-<section class="band"><div class="wrap cols">
-<div><h2>Drainage and Thames Water</h2><ul class="tw" id="tw"></ul></div>
-<div><h2>How pads clear the drains</h2>
+<section class="band"><div class="wrap cols has-eng">
+<div><h2>Layout, drainage and Thames Water</h2><ul class="tw" id="tw"></ul></div>
+<div class="eng"><h2>How pads clear the drains</h2>
 <p>Every pad has to sit at least <strong>150 mm</strong> clear of the pipe (Thames Water's minimum clearance from a sewer to foundations). Where the frame would put a pad closer, the pad slides along its beam and the steel bridges the pipe, as long as the new span stays inside that beam's maximum span. If it can't, another pad goes in on the far side.</p>
 <p>Pads within <strong>1 m</strong> of a pipe go down to the bottom of the drain trench (taken as invert + 100 mm bedding). Further out, a pad only deepens if the trench bottom is more than the clear distance minus 150 mm below it. This is the Approved Document H rule for foundations near drain trenches. Pads within 1.5 m of a public sewer also go to at least invert level. Chambers are treated the same way, with 500 mm clear of public manholes.</p>
 <p>Ground screws are kept when every footing is at least 500 mm from all drainage. Near a public sewer, Thames Water's specification only lists continuous-flight-auger piles, so screws need their agreement as part of any build-over application.</p>
@@ -154,7 +159,7 @@ details{border-top:1px solid var(--line);padding-top:12px}summary{cursor:pointer
 </div>
 </div></section>
 
-<section class="band"><div class="wrap">
+<section class="band eng"><div class="wrap">
 <h2>How the system is chosen</h2>
 <div class="cols">
 <ol style="margin:0;padding-left:20px">
@@ -530,12 +535,20 @@ function layout(R) {
     members.push(m); return m;
   };
   const addPad = (m, t, kind, extra = {}) => { const [x, y] = m.at(t); const st = m.st(t); const p = {x, y, m: m.id, mname: m.name, t, kind, st, ...extra}; pads.push(p); m.sup.push({t, pad: p}); return p; };
+  // movable pads on a member: auto positions, then any hand-set positions for the same arrangement
+  const placeFree = (m, ts, autoDef, kinds, lo, hiGap) => {
+    const sig = `${Math.round(m.len)}|${R.fnd}|${ts.length}|${Math.round(m.A[0])},${Math.round(m.A[1])}`;
+    const ov = S.ov && S.ov[m.id];
+    let hand = false;
+    if (ov && ov.sig === sig && ov.ts.length === ts.length) { ts = ov.ts.slice(); hand = true; }
+    m.sig = sig; m.free = ts; m.lo = lo; m.hiGap = hiGap;
+    ts.forEach((t, i) => addPad(m, t, kinds(i), {fi: i, hand: hand && Math.abs(t - (ov.auto ? ov.auto[i] : t)) > 4, moved: !autoDef.some(d => Math.abs(d - t) < 5)}));
+  };
   const edgeSide = (id, name, beam, x, P, cnt) => {
     const m = mk(id, name, beam, [x, 0], [x, P], false);
     m.sup.push({t: 0, wall: true});
     const corner = m.st(P);
     if (corner.st === 'hard') errs.push(`The ${name.toLowerCase()} corner pad clashes with drainage (${corner.why}). Divert the drain or refer to R&D technical.`);
-    // first pad 1 m from house wall (500–1250 allowed if a drain is in the way)
     let first = 1000;
     if (m.st(1000).st !== 'ok') {
       const c = []; for (let t = 500; t <= Math.min(1250, P - 600); t += 10) c.push(t);
@@ -543,12 +556,12 @@ function layout(R) {
       first = c.find(t => m.st(t).st === 'ok') ?? c.find(t => m.st(t).st === 'soft') ?? null;
       if (first === null) { errs.push(`No position 500–1,250 mm from the house wall on the ${name.toLowerCase()} clears the drainage. Refer to R&D technical.`); first = 1000; }
     }
-    const p1 = addPad(m, first, 'first', {moved: first !== 1000});
     const nInt = cnt - 2;
-    const defSp = (P - 1000) / (nInt + 1);
-    const r = solveSeg(m.st, first, P, nInt, Math.max(m.Lmax, defSp), 600, 600);
-    if (r.err) { errs.push(`No pad arrangement on the ${name.toLowerCase()} clears the drainage within its ${f0(m.Lmax)} mm maximum span.`); }
-    (r.ts || []).forEach(t => addPad(m, t, 'int', {moved: !r.def.some(d => Math.abs(d - t) < 5)}));
+    const r = solveSeg(m.st, first, P, nInt, Math.max(m.Lmax, (P - 1000) / (nInt + 1)), 600, 600);
+    if (r.err) errs.push(`No pad arrangement on the ${name.toLowerCase()} clears the drainage within its ${f0(m.Lmax)} mm maximum span.`);
+    const def = [1000]; for (let k = 1; k <= nInt; k++) def.push(1000 + (P - 1000) * k / (nInt + 1));
+    m.auto = [first, ...(r.ts || [])];
+    placeFree(m, m.auto.slice(), def, i => i ? 'int' : 'first', 300, 600);
     addPad(m, P, 'corner');
     return m;
   };
@@ -557,9 +570,9 @@ function layout(R) {
   front.sup.push({t: 0, corner: true}, {t: front.len, corner: true});
   { const r = solveSeg(front.st, 0, front.len, R.counts.front, Math.max(front.Lmax, front.len / (R.counts.front + 1)), 600, 600);
     if (r.err) errs.push(`No pad arrangement on the front edge beam clears the drainage within its ${f0(front.Lmax)} mm maximum span.`);
-    (r.ts || []).forEach(t => addPad(front, t, 'int', {moved: !r.def.some(d => Math.abs(d - t) < 5)})); }
+    front.auto = r.ts || [];
+    placeFree(front, front.auto.slice(), r.def || [], () => 'int', 600, 600); }
   edgeSide('R', 'Right edge beam', R.right, span, Rr, R.counts.right);
-  // splitters
   for (let k = 1; k <= R.nSplit; k++) {
     let A, B;
     if (geo === 'GT') {
@@ -568,24 +581,34 @@ function layout(R) {
       A = [Math.max(0, Math.min(span, xl)), y]; B = [Math.max(0, Math.min(span, xr)), y];
     } else { const x = k * span / (R.nSplit + 1); A = [x, 0]; B = [x, fy(x)]; }
     const m = mk('S' + k, 'Splitter beam ' + k, R.ib, A, B, true);
-    if (m.len < 300) continue;
+    if (m.len < 300) { members.pop(); continue; }
     m.sup.push({t: 0, beam: true}, {t: m.len, beam: true});
     const n = R.counts.splitEach;
     const r = solveSeg(m.st, 0, m.len, n, Math.max(m.Lmax, m.len / (n + 1)), 450, 450);
     if (r.err) errs.push(`No pad arrangement on splitter beam ${k} clears the drainage within its ${f0(m.Lmax)} mm maximum span.`);
-    (r.ts || []).forEach(t => addPad(m, t, 'int', {moved: !r.def.some(d => Math.abs(d - t) < 5)}));
+    m.auto = r.ts || [];
+    placeFree(m, m.auto.slice(), r.def || [], () => 'int', 450, 450);
   }
-  // sort supports, spans and bridging
+  // spans, bridging and span checks
   for (const m of members) {
     m.sup.sort((p, q) => p.t - q.t);
     m.spans = [];
     for (let i = 1; i < m.sup.length; i++) {
       const t0 = m.sup[i - 1].t, t1 = m.sup[i].t, a = m.at(t0), b = m.at(t1);
       const crosses = S.drains.map((d, j) => segX(a, b, [d.x1, d.y1], [d.x2, d.y2]) ? j + 1 : 0).filter(Boolean);
-      m.spans.push({t0, t1, len: t1 - t0, crosses, wallSpan: !!m.sup[i - 1].wall});
+      const sp = {t0, t1, len: t1 - t0, crosses, wallSpan: !!m.sup[i - 1].wall, beamEnd: !!(m.sup[i - 1].beam || m.sup[i].beam)};
+      sp.over = sp.wallSpan ? sp.len > 1250 + 1 : sp.len > m.Lmax + 1;
+      m.spans.push(sp);
     }
   }
   pads.forEach((p, i) => { p.id = (R.fnd === 'pile' ? 'S' : 'P') + (i + 1); });
+  for (const m of members) for (const sp of m.spans) {
+    const a = m.sup.find(s => s.t === sp.t0), b = m.sup.find(s => s.t === sp.t1);
+    if (!sp.over || !((a.pad && a.pad.hand) || (b.pad && b.pad.hand))) { sp.over = false; continue; }
+    const nm = s => s.pad ? s.pad.id : s.wall ? 'house wall' : s.corner ? 'corner' : 'beam end';
+    errs.push(sp.wallSpan ? `${nm(b)} is ${f0(sp.len)} mm from the house wall. Over 1,250 mm needs R&D technical.` : `${m.name}: ${f0(sp.len)} mm span between ${nm(a)} and ${nm(b)} is over the ${f0(m.Lmax)} mm maximum. Move a pad back or add one.`);
+    if (a.pad) a.pad.over = true; if (b.pad) b.pad.over = true;
+  }
   return {members, pads, errs, fy};
 }
 
@@ -628,7 +651,7 @@ function renderTop(o) {
   const li = o.why.map(w => `<li>${o.fnd === 'pad' ? 'Pads because of ' : 'Screws: '}${esc(w)}</li>`);
   if (o.fnd === 'pad' && o.pile.ok && o.pile.allOk) li.push(`<li>Screws would otherwise need ${o.pile.counts.total}</li>`);
   if (!R.allOk) li.push('<li><strong>A check fails – see below</strong></li>');
-  if (o.lay.errs.length) li.push(`<li><strong>${o.lay.errs.length} drainage conflict${o.lay.errs.length > 1 ? 's' : ''} need technical input</strong></li>`);
+  if (o.lay.errs.length) li.push(`<li><strong>${o.lay.errs.length} layout issue${o.lay.errs.length > 1 ? 's' : ''} to resolve – see the checks below the plan</strong></li>`);
   if (n > R.counts.total) li.push(`<li>${n - R.counts.total} more than the standard ${R.counts.total} to bridge drainage</li>`);
   $('vwhy').innerHTML = li.join('');
   const deep = o.lay.pads.filter(p => p.st.st === 'soft').length;
@@ -663,7 +686,9 @@ function renderTables(o) {
     const notes = [];
     if (p.kind === 'first' && !p.moved) notes.push('1 m from house wall');
     if (p.kind === 'corner') notes.push('Corner');
-    if (p.moved) notes.push('Moved clear of drainage');
+    if (p.hand) notes.push('Moved by hand');
+    else if (p.moved) notes.push('Moved clear of drainage');
+    if (p.over) notes.push('<span class="bad">Span next to this pad is over the maximum</span>');
     if (p.st.st === 'soft') notes.push(`Deepened: ${p.st.why}`);
     if (p.st.st === 'hard') notes.push(`<span class="bad">Clash: ${esc(p.st.why)}</span>`);
     const m = lay.members.find(m => m.id === p.m);
@@ -732,48 +757,122 @@ function renderTW(o) {
 
 // ---------- render: plan ----------
 let VB = null, dragging = null;
+const mctx = document.createElement('canvas').getContext('2d');
+const textW = (str, size, w) => { mctx.font = `${w || 400} 100px Inter, system-ui, sans-serif`; return mctx.measureText(str).width * size / 100; };
+
+// Label placer: every label tries its candidate spots in turn and only goes where it overlaps
+// nothing already drawn. If no spot fits even at a smaller size, it becomes a numbered callout
+// listed under the plan.
+const RING = r => { const o = [[0, 0]]; for (let k = 1; k <= 8; k++) for (let j = 0; j < 8; j++) { const a = j * Math.PI / 4; o.push([Math.cos(a) * r * 2.3 * k, Math.sin(a) * r * 2.3 * k]); } return o; };
+function Placer(bounds, gap) {
+  const boxes = [], svgOut = [], notes = [], queue = [];
+  const clash = b => b.x0 < bounds[0] || b.y0 < bounds[1] || b.x1 > bounds[2] || b.y1 > bounds[3] ||
+    boxes.some(o => b.x0 < o.x1 + gap && b.x1 > o.x0 - gap && b.y0 < o.y1 + gap && b.y1 > o.y0 - gap);
+  const block = (x0, y0, x1, y1) => boxes.push({x0: Math.min(x0, x1), y0: Math.min(y0, y1), x1: Math.max(x0, x1), y1: Math.max(y0, y1)});
+  const seg = (ax, ay, bx, by, w) => {
+    const len = Math.hypot(bx - ax, by - ay), h = w / 2;
+    if (ax === bx || ay === by || len < w) { block(Math.min(ax, bx) - h, Math.min(ay, by) - h, Math.max(ax, bx) + h, Math.max(ay, by) + h); return; }
+    const n = Math.ceil(len / Math.max(w, 60));
+    for (let i = 0; i < n; i++) { const t0 = i / n, t1 = (i + 1) / n; block(ax + (bx - ax) * t0 - h, ay + (by - ay) * t0 - h, ax + (bx - ax) * t1 + h, ay + (by - ay) * t1 + h); }
+  };
+  const bbox = (c, w, s) => {
+    const a = c.a || 'start';
+    if (c.r === -90) { const y0 = a === 'start' ? c.y - w : a === 'middle' ? c.y - w / 2 : c.y; return {x0: c.x - .86 * s, x1: c.x + .26 * s, y0, y1: y0 + w}; }
+    const x0 = a === 'start' ? c.x : a === 'middle' ? c.x - w / 2 : c.x - w; return {x0, x1: x0 + w, y0: c.y - .86 * s, y1: c.y + .26 * s};
+  };
+  const draw = (o, c, s) => {
+    const tsp = o.parts.map(p => `<tspan fill="${p.c || o.c || '#10223a'}">${esc(p.t)}</tspan>`).join('');
+    svgOut.push(`<text x="${c.x}" y="${c.y}" font-size="${s}" text-anchor="${c.a || 'start'}" ${c.r ? `transform="rotate(${c.r} ${c.x} ${c.y})"` : ''} font-weight="${o.w || 400}" stroke-width="${s * .22}" class="h">${tsp}</text>`);
+  };
+  return {
+    block, seg,
+    add(o) { o.parts = o.parts || [{t: o.text}]; queue.push(o); },
+    run(ts) {
+      queue.sort((p, q) => (p.pri || 5) - (q.pri || 5));
+      for (const o of queue) {
+        const str = o.parts.map(p => p.t).join(''); let done = false;
+        for (const parts of [o.parts, ...(o.alts || []).map(a => typeof a === 'string' ? [{t: a}] : a)]) {
+          const st = parts.map(p => p.t).join('');
+          for (const k of [1, .86, .74]) {
+            const s = ts * (o.k || 1) * k, w = textW(st, s, o.w);
+            for (const c of o.cands) { const b = bbox(c, w, s); if (!clash(b)) { boxes.push(b); draw({...o, parts}, c, s); done = true; break; } }
+            if (done) break;
+          }
+          if (done) break;
+        }
+        if (done) continue;
+        const n = notes.length + 1, r = ts * .5;
+        let spot = null;
+        for (const c of [...o.cands, ...(o.anchor ? [{x: o.anchor[0], y: o.anchor[1]}] : [])]) {
+          for (const [dx, dy] of RING(r)) {
+            const b = {x0: c.x + dx - r, x1: c.x + dx + r, y0: c.y + dy - r, y1: c.y + dy + r};
+            if (!clash(b)) { spot = [c.x + dx, c.y + dy]; boxes.push(b); break; }
+          }
+          if (spot) break;
+        }
+        if (!spot) { const c = o.cands[0]; spot = [c.x, c.y]; }
+        svgOut.push(`<circle cx="${spot[0]}" cy="${spot[1]}" r="${r}" fill="#fff" stroke="${o.c || '#10223a'}" stroke-width="${r * .18}"/><text x="${spot[0]}" y="${spot[1] + r * .38}" font-size="${r * 1.1}" text-anchor="middle" font-weight="600" fill="${o.c || '#10223a'}">${n}</text>`);
+        notes.push({n, text: o.note || str, c: o.c});
+      }
+      return {svg: svgOut.join(''), notes};
+    }
+  };
+}
+
 function renderPlan(o) {
   const svg = $('plan');
-  if (o.inputErr) { svg.innerHTML = ''; return; }
+  if (o.inputErr || !o.R.ok) { svg.innerHTML = ''; $('pnotes').innerHTML = ''; return; }
   const span = +S.span, L = +S.left, Rr = +S.right, P = Math.max(L, Rr);
   const lay = o.lay, fnd = o.fnd;
   const fy = x => L + (Rr - L) * x / span;
   const nb = v => v === '' || v == null ? null : +v, bL = nb(S.bL), bR = nb(S.bR), bF = nb(S.bF);
-  // extents
-  let x0 = -600, x1 = span + 600, y0 = -500, y1 = P + 400;
+  let x0 = -600, x1 = span + 600, y0 = -500, y1 = P + 500;
   const pts = [];
   S.drains.forEach(d => pts.push([d.x1, d.y1], [d.x2, d.y2]));
   S.chambers.forEach(c => pts.push([c.x - c.size / 2, c.y - c.size / 2], [c.x + c.size / 2, c.y + c.size / 2]));
   if (bL !== null) pts.push([-bL, 0]); if (bR !== null) pts.push([span + bR, 0]); if (bF !== null) pts.push([0, P + bF]);
-  for (const [x, y] of pts) { x0 = Math.min(x0, x - 200); x1 = Math.max(x1, x + 200); y1 = Math.max(y1, y + 200); y0 = Math.min(y0, y - 200); }
-  const W0 = x1 - x0, ts = clamp(Math.max(W0, y1 - y0) / 52, 85, 260);
-  const dL = x0 - ts * 2.2, dL2 = dL - ts * 2.6, dR = x1 + ts * 2.2, dR2 = dR + ts * 2.6, dF = y1 + ts * 2.2, dF2 = dF + ts * 2.6, dT = y0 - ts * 2.4;
-  const vx0 = dL2 - ts * 2, vx1 = dR2 + ts * 2, vy0 = dT - ts * 3.2, vy1 = dF2 + ts * 3.4;
+  for (const [x, y] of pts) { x0 = Math.min(x0, x - 300); x1 = Math.max(x1, x + 300); y1 = Math.max(y1, y + 300); y0 = Math.min(y0, y - 300); }
+  const ts = clamp(Math.max(x1 - x0, y1 - y0) / 50, 90, 260);
+  const dL = x0 - ts * 2.6, dL2 = dL - ts * 3.4, dR = x1 + ts * 2.6, dR2 = dR + ts * 3.4, dF = y1 + ts * 2.6, dF2 = dF + ts * 3.4, dT = y0 - ts * 2.6;
+  const vx0 = dL2 - ts * 2.2, vx1 = dR2 + ts * 2.2, vy0 = dT - ts * 3, vy1 = dF2 + ts * 3.6;
   if (!dragging) VB = [vx0, vy0, vx1 - vx0, vy1 - vy0];
   svg.setAttribute('viewBox', VB.join(' '));
-  const g = [];
-  const T = (x, y, s, o = {}) => `<text x="${x}" y="${y}" font-size="${(o.k || 1) * ts}" ${o.a ? `text-anchor="${o.a}"` : ''} ${o.r ? `transform="rotate(${o.r} ${x} ${y})"` : ''} fill="${o.c || '#10223a'}" ${o.w ? `font-weight="${o.w}"` : ''} font-family="Inter,sans-serif">${esc(s)}</text>`;
-  const DC = '#d9480f', lw = ts / 12;
-  const tick = (x, y) => `<line x1="${x - ts / 3}" y1="${y + ts / 3}" x2="${x + ts / 3}" y2="${y - ts / 3}" stroke="${DC}" stroke-width="${lw * 1.4}"/>`;
-  const chainH = (xs, y, yref, lab = true) => {
-    let s = `<line x1="${xs[0] - ts / 2}" y1="${y}" x2="${xs[xs.length - 1] + ts / 2}" y2="${y}" stroke="${DC}" stroke-width="${lw}"/>`;
-    xs.forEach((x, i) => { const yr = Array.isArray(yref) ? yref[i] : yref; s += `<line x1="${x}" y1="${yr + Math.sign(y - yr) * ts * .4}" x2="${x}" y2="${y + Math.sign(y - yr) * ts * .4}" stroke="${DC}" stroke-width="${lw * .7}"/>` + tick(x, y); });
-    if (lab) for (let i = 1; i < xs.length; i++) if (xs[i] - xs[i - 1] > 1) s += T((xs[i] + xs[i - 1]) / 2, y - ts * .35, f0(xs[i] - xs[i - 1]), {a: 'middle', c: DC, k: .82});
-    return s;
-  };
-  const chainV = (ys, x, xref) => {
-    let s = `<line x1="${x}" y1="${ys[0] - ts / 2}" x2="${x}" y2="${ys[ys.length - 1] + ts / 2}" stroke="${DC}" stroke-width="${lw}"/>`;
-    ys.forEach((y, i) => { const xr = Array.isArray(xref) ? xref[i] : xref; s += `<line x1="${xr + Math.sign(x - xr) * ts * .4}" y1="${y}" x2="${x + Math.sign(x - xr) * ts * .4}" y2="${y}" stroke="${DC}" stroke-width="${lw * .7}"/>` + tick(x, y); });
-    for (let i = 1; i < ys.length; i++) if (ys[i] - ys[i - 1] > 1) { const xm = x - ts * .35, ym = (ys[i] + ys[i - 1]) / 2; s += T(xm, ym, f0(ys[i] - ys[i - 1]), {a: 'middle', c: DC, k: .82, r: -90}); }
-    return s;
-  };
+  const PL = Placer([VB[0], VB[1], VB[0] + VB[2], VB[1] + VB[3]], ts * .12);
+  const g = [], lw = ts / 12, DC = '#d9480f', BC = '#7048e8', BLUE = '#3b5bdb';
+  g.push(`<style>.h{paint-order:stroke;stroke:#fff;stroke-linejoin:round;font-family:Inter,system-ui,sans-serif}</style>`);
   g.push(`<defs><pattern id="hatch" width="${ts * .6}" height="${ts * .6}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="${ts * .6}" stroke="#10223a" stroke-width="${lw}"/></pattern></defs>`);
   g.push(`<rect x="${VB[0]}" y="${VB[1]}" width="${VB[2]}" height="${VB[3]}" fill="#fff"/>`);
+  const up = (y, k = .78) => y - 40 - ts * .2 - .26 * ts * k, dn = (y, k = .78) => y + 40 + ts * .2 + .86 * ts * k;
+  const tick = (x, y) => `<line x1="${x - ts / 3}" y1="${y + ts / 3}" x2="${x + ts / 3}" y2="${y - ts / 3}" stroke="${DC}" stroke-width="${lw * 1.4}"/>`;
+  // dimension chains: lines drawn now, figures handed to the placer
+  const chainH = (xs, y, yref, out) => {
+    g.push(`<line x1="${xs[0] - ts / 2}" y1="${y}" x2="${xs[xs.length - 1] + ts / 2}" y2="${y}" stroke="${DC}" stroke-width="${lw}"/>`);
+    PL.seg(xs[0], y, xs[xs.length - 1], y, lw * 2);
+    xs.forEach((x, i) => { const yr = Array.isArray(yref) ? yref[i] : yref, s = Math.sign(y - yr) || 1; g.push(`<line x1="${x}" y1="${yr + s * ts * .4}" x2="${x}" y2="${y + s * ts * .4}" stroke="${DC}" stroke-width="${lw * .7}"/>` + tick(x, y)); });
+    for (let i = 1; i < xs.length; i++) if (xs[i] - xs[i - 1] > 1) {
+      const m = (xs[i] + xs[i - 1]) / 2, sd = out;
+      PL.add({text: f0(xs[i] - xs[i - 1]), c: DC, k: .82, pri: 1, anchor: [m, y],
+        cands: [{x: m, y: y - ts * .3, a: 'middle'}, {x: m, y: y + ts * 1.0, a: 'middle'}, {x: m, y: y + sd * ts * 1.9 + (sd > 0 ? ts * .2 : -ts * .1), a: 'middle'}, {x: xs[i] + ts * .2, y: y - ts * .3}, {x: xs[i - 1] - ts * .2, y: y - ts * .3, a: 'end'}],
+        note: `${f0(xs[i] - xs[i - 1])} mm`});
+    }
+  };
+  const chainV = (ys, x, xref, out) => {
+    g.push(`<line x1="${x}" y1="${ys[0] - ts / 2}" x2="${x}" y2="${ys[ys.length - 1] + ts / 2}" stroke="${DC}" stroke-width="${lw}"/>`);
+    PL.seg(x, ys[0], x, ys[ys.length - 1], lw * 2);
+    ys.forEach((y, i) => { const xr = Array.isArray(xref) ? xref[i] : xref, s = Math.sign(x - xr) || 1; g.push(`<line x1="${xr + s * ts * .4}" y1="${y}" x2="${x + s * ts * .4}" y2="${y}" stroke="${DC}" stroke-width="${lw * .7}"/>` + tick(x, y)); });
+    for (let i = 1; i < ys.length; i++) if (ys[i] - ys[i - 1] > 1) {
+      const m = (ys[i] + ys[i - 1]) / 2;
+      PL.add({text: f0(ys[i] - ys[i - 1]), c: DC, k: .82, pri: 1, anchor: [x, m],
+        cands: [{x: x - ts * .3, y: m, a: 'middle', r: -90}, {x: x + ts * 1.0, y: m, a: 'middle', r: -90}, {x: x + out * ts * 1.9 + (out > 0 ? ts * .2 : -ts * .1), y: m, a: 'middle', r: -90}, {x: x - ts * .3, y: ys[i] + ts * .2, a: 'end', r: -90}],
+        note: `${f0(ys[i] - ys[i - 1])} mm`});
+    }
+  };
   // house wall
   const hw = 300;
   g.push(`<rect x="${x0}" y="${-hw}" width="${x1 - x0}" height="${hw}" fill="url(#hatch)" stroke="#10223a" stroke-width="${lw * 1.5}"/>`);
-  g.push(T((x0 + x1) / 2, -hw - ts * .5, 'HOUSE WALL', {a: 'middle', w: 600}));
-  // zones (drawn first)
+  PL.block(x0, -hw, x1, 0);
+  PL.add({text: 'HOUSE WALL', w: 600, pri: 0, cands: [{x: (x0 + x1) / 2, y: -hw - ts * .45, a: 'middle'}, {x: x0 + ts, y: -hw - ts * .45}]});
+  // drainage zones
   S.drains.forEach(d => {
     g.push(`<line x1="${d.x1}" y1="${d.y1}" x2="${d.x2}" y2="${d.y2}" stroke="rgba(59,91,219,.13)" stroke-width="${d.dia + 2 * (1000 + HALF)}" stroke-linecap="round"/>`);
     g.push(`<line x1="${d.x1}" y1="${d.y1}" x2="${d.x2}" y2="${d.y2}" stroke="rgba(224,49,49,.22)" stroke-width="${d.dia + 2 * (150 + HALF)}" stroke-linecap="round"/>`);
@@ -783,91 +882,148 @@ function renderPlan(o) {
     g.push(`<rect x="${c.x - c.size / 2 - z}" y="${c.y - c.size / 2 - z}" width="${c.size + 2 * z}" height="${c.size + 2 * z}" rx="${z}" fill="rgba(59,91,219,.13)"/>`);
     g.push(`<rect x="${c.x - c.size / 2 - e}" y="${c.y - c.size / 2 - e}" width="${c.size + 2 * e}" height="${c.size + 2 * e}" rx="${e}" fill="rgba(224,49,49,.22)"/>`);
   });
-  // joists (faint)
-  if (o.R.ok) {
-    const jl = [];
-    if (o.geo === 'GT') for (let x = 400; x < span; x += 400) jl.push(`M${x} 0V${fy(x)}`);
-    else for (let y = 400; y < P; y += 400) { const xa = y > L ? span * (y - L) / (Rr - L) : 0, xb = y > Rr ? span * (y - L) / (Rr - L) : span; if (xb > xa) jl.push(`M${xa} ${y}H${xb}`); }
-    g.push(`<path d="${jl.join('')}" stroke="#9aa8b8" stroke-width="${lw * .8}" fill="none"/>`);
-  }
+  // joists
+  const jl = [];
+  if (o.geo === 'GT') for (let x = 400; x < span; x += 400) jl.push(`M${x} 0V${fy(x)}`);
+  else for (let y = 400; y < P; y += 400) { const xa = y > L ? span * (y - L) / (Rr - L) : 0, xb = y > Rr ? span * (y - L) / (Rr - L) : span; if (xb > xa) jl.push(`M${xa} ${y}H${xb}`); }
+  g.push(`<path d="${jl.join('')}" stroke="#aab6c4" stroke-width="${lw * .8}" fill="none"/>`);
   // frame
   const ew = 80;
-  g.push(`<path d="M0 0H${span}" stroke="#10223a" stroke-width="${ew / 2}" />`);
-  g.push(`<path d="M0 0V${L}L${span} ${Rr}V0" stroke="#3d4f66" stroke-width="${ew}" fill="none" stroke-linejoin="miter"/>`);
-  if (lay) lay.members.filter(m => m.id[0] === 'S').forEach(m => g.push(`<line x1="${m.A[0]}" y1="${m.A[1]}" x2="${m.B[0]}" y2="${m.B[1]}" stroke="#3d4f66" stroke-width="${ew}"/>`));
-  // drains
+  g.push(`<path d="M0 0H${span}" stroke="#10223a" stroke-width="${ew / 2}"/>`);
+  g.push(`<path d="M0 0V${L}L${span} ${Rr}V0" stroke="#3d4f66" stroke-width="${ew}" fill="none"/>`);
+  PL.seg(0, 0, span, 0, ew); PL.seg(0, 0, 0, L, ew); PL.seg(0, L, span, Rr, ew); PL.seg(span, Rr, span, 0, ew);
+  const splits = lay.members.filter(m => m.id[0] === 'S');
+  splits.forEach(m => { g.push(`<line x1="${m.A[0]}" y1="${m.A[1]}" x2="${m.B[0]}" y2="${m.B[1]}" stroke="#3d4f66" stroke-width="${ew}"/>`); PL.seg(m.A[0], m.A[1], m.B[0], m.B[1], ew); });
+  // drains and chambers
   S.drains.forEach((d, i) => {
-    g.push(`<line x1="${d.x1}" y1="${d.y1}" x2="${d.x2}" y2="${d.y2}" stroke="#3b5bdb" stroke-width="${d.dia}" stroke-linecap="butt" opacity=".85"/>`);
+    g.push(`<line x1="${d.x1}" y1="${d.y1}" x2="${d.x2}" y2="${d.y2}" stroke="${BLUE}" stroke-width="${d.dia}" opacity=".85"/>`);
     g.push(`<line x1="${d.x1}" y1="${d.y1}" x2="${d.x2}" y2="${d.y2}" stroke="#fff" stroke-width="${lw}" stroke-dasharray="${ts * .6} ${ts * .4}"/>`);
-    const ang = Math.atan2(d.y2 - d.y1, d.x2 - d.x1) * 180 / Math.PI, a2 = ang > 90 || ang < -90 ? ang + 180 : ang;
-    const mx = d.x1 + (d.x2 - d.x1) * .18, my = d.y1 + (d.y2 - d.y1) * .18;
-    g.push(T(mx, my - d.dia / 2 - ts * .35, `Drain ${i + 1}: Ø${f0(d.dia)} ${DTYPE[d.type].toLowerCase()}, IL ${f0(d.i1)}→${f0(d.i2)} deep`, {k: .8, c: '#3b5bdb', r: a2, w: 600}));
+    PL.seg(d.x1, d.y1, d.x2, d.y2, Math.max(d.dia, lw * 3));
   });
-  S.chambers.forEach((c, i) => {
-    g.push(`<rect x="${c.x - c.size / 2}" y="${c.y - c.size / 2}" width="${c.size}" height="${c.size}" fill="#fff" stroke="#3b5bdb" stroke-width="${lw * 2}"/><path d="M${c.x - c.size / 2} ${c.y - c.size / 2}l${c.size} ${c.size}m0 ${-c.size}l${-c.size} ${c.size}" stroke="#3b5bdb" stroke-width="${lw}"/>`);
-    g.push(T(c.x + c.size / 2 + ts * .3, c.y - c.size / 2 - ts * .2, `${c.type === 'public' ? 'MH' : 'IC'} ${i + 1}, IL ${f0(c.depth)} deep`, {k: .8, c: '#3b5bdb', w: 600}));
+  S.chambers.forEach(c => {
+    g.push(`<rect x="${c.x - c.size / 2}" y="${c.y - c.size / 2}" width="${c.size}" height="${c.size}" fill="#fff" stroke="${BLUE}" stroke-width="${lw * 2}"/><path d="M${c.x - c.size / 2} ${c.y - c.size / 2}l${c.size} ${c.size}m0 ${-c.size}l${-c.size} ${c.size}" stroke="${BLUE}" stroke-width="${lw}"/>`);
+    PL.block(c.x - c.size / 2, c.y - c.size / 2, c.x + c.size / 2, c.y + c.size / 2);
   });
   // boundaries
-  const BC = '#7048e8';
-  if (bL !== null) g.push(`<line x1="${-bL - ew / 2}" y1="${-hw}" x2="${-bL - ew / 2}" y2="${y1}" stroke="${BC}" stroke-width="${lw * 2}" stroke-dasharray="${ts} ${ts * .5}"/>`, T(-bL - ew / 2 - ts * .4, y1 - ts, 'BOUNDARY', {r: -90, c: BC, k: .8, w: 600}), `<line x1="${-bL - ew / 2}" y1="${P * .55}" x2="${-ew / 2}" y2="${P * .55}" stroke="${BC}" stroke-width="${lw}"/>`, T(-ew / 2 - bL / 2, P * .55 - ts * .3, f0(bL), {a: 'middle', c: BC, k: .8}));
-  if (bR !== null) g.push(`<line x1="${span + bR + ew / 2}" y1="${-hw}" x2="${span + bR + ew / 2}" y2="${y1}" stroke="${BC}" stroke-width="${lw * 2}" stroke-dasharray="${ts} ${ts * .5}"/>`, T(span + bR + ew / 2 + ts * 1.1, y1 - ts, 'BOUNDARY', {r: -90, c: BC, k: .8, w: 600}), `<line x1="${span + ew / 2}" y1="${P * .55}" x2="${span + bR + ew / 2}" y2="${P * .55}" stroke="${BC}" stroke-width="${lw}"/>`, T(span + ew / 2 + bR / 2, P * .55 - ts * .3, f0(bR), {a: 'middle', c: BC, k: .8}));
-  if (bF !== null) g.push(`<line x1="${x0}" y1="${P + bF + ew / 2}" x2="${x1}" y2="${P + bF + ew / 2}" stroke="${BC}" stroke-width="${lw * 2}" stroke-dasharray="${ts} ${ts * .5}"/>`, T(x1 - ts * .3, P + bF + ew / 2 - ts * .35, 'BOUNDARY', {a: 'end', c: BC, k: .8, w: 600}), `<line x1="${span * .5}" y1="${fy(span * .5) + ew / 2}" x2="${span * .5}" y2="${P + bF + ew / 2}" stroke="${BC}" stroke-width="${lw}"/>`, T(span * .5 + ts * .3, (fy(span * .5) + P + bF) / 2 + ew / 2, f0(P + bF - fy(span * .5)), {c: BC, k: .8}));
-  // pads
-  if (lay) {
-    for (const p of lay.pads) {
-      const col = p.st.st === 'hard' ? '#ffc9c9' : p.st.st === 'soft' ? '#ffd8a8' : '#cfd5dc', sc = p.st.st === 'soft' ? '#d9480f' : p.st.st === 'hard' ? '#c92a2a' : '#10223a';
-      if (fnd === 'pile') g.push(`<circle cx="${p.x}" cy="${p.y}" r="150" fill="#fff" stroke="#10223a" stroke-width="${lw * 2}"/><path d="M${p.x - 150} ${p.y}h300M${p.x} ${p.y - 150}v300" stroke="#10223a" stroke-width="${lw}"/>`);
-      else g.push(`<rect x="${p.x - HALF}" y="${p.y - HALF}" width="450" height="450" fill="${col}" stroke="${sc}" stroke-width="${lw * 2}"/><circle cx="${p.x}" cy="${p.y}" r="40" fill="#10223a"/>`);
-      const out = p.m === 'L' ? -1 : p.m === 'R' ? 1 : 0;
-      const lx = p.x + (out ? out * (HALF + ts * .25) : HALF + ts * .2), ly = p.m === 'F' ? p.y + HALF + ts * 1 : p.y - (out ? 0 : HALF + ts * .2);
-      const a = out === -1 ? 'end' : 'start';
-      g.push(T(p.m === 'F' ? p.x : lx, ly + (out ? ts * .35 : 0), p.id, {a: p.m === 'F' ? 'middle' : a, w: 600, k: .9}));
-      if (p.st.st === 'soft') g.push(T(p.m === 'F' ? p.x : lx, ly + (out ? ts * 1.3 : ts * .95), `↓${f0(p.st.depth)}`, {a: p.m === 'F' ? 'middle' : a, c: DC, k: .78, w: 600}));
-    }
-    // dimensions
-    const byM = id => lay.pads.filter(p => p.m === id).sort((a, b) => a.t - b.t);
-    const lp = byM('L'), rp = byM('R'), fp = byM('F');
-    g.push(chainV([0, ...lp.map(p => p.y)], dL, -HALF));
-    g.push(chainV([0, L], dL2, 0));
-    g.push(chainV([0, ...rp.map(p => p.y)], dR, span + HALF));
-    g.push(chainV([0, Rr], dR2, span));
-    const fx = [0, ...fp.map(p => p.x), span];
-    g.push(chainH(fx, dF, fx.map(x => fy(x) + HALF)));
-    g.push(chainH([0, span], dT, -hw));
-    // splitters
-    lay.members.filter(m => m.id[0] === 'S').forEach((m, i) => {
-      const sp = byM(m.id);
-      if (o.geo === 'GT') {
-        const y = m.A[1], off = y - ts * 1.4;
-        g.push(chainH([m.A[0], ...sp.map(p => p.x), m.B[0]], off, y - HALF, true));
-        g.push(T(m.A[0] + ts * .4, y + ts * 1.5, `${m.name} ${o.R.ib.sec.replace('RHS', ' RHS')} at ${f0(y)} from house wall`, {k: .78, w: 600}));
-      } else {
-        const x = m.A[0], off = x + ts * 1.4;
-        g.push(chainV([0, ...sp.map(p => p.y), m.B[1]], off, x + HALF));
-        g.push(T(x - ts * .6, m.B[1] * .5, `${m.name} ${o.R.ib.sec.replace('RHS', ' RHS')} at ${f0(x)} from left`, {k: .78, w: 600, r: -90, a: 'middle'}));
-      }
-    });
-    // bridging markers
-    lay.members.forEach(m => m.spans.filter(s => s.crosses.length).forEach(s => {
-      const [ax, ay] = m.at((s.t0 + s.t1) / 2), vert = Math.abs(m.uy) > .7;
-      g.push(T(ax + (vert ? (m.id === 'L' ? ts * .5 : -ts * .5) : 0), ay + (vert ? 0 : -ts * .55), `bridges ${f0(s.len)} (max ${f0(m.Lmax)})`, {a: vert ? (m.id === 'L' ? 'start' : 'end') : 'middle', k: .72, c: '#2b8a3e', w: 600}));
-    }));
+  if (bL !== null) { const bx = -bL - ew / 2; g.push(`<line x1="${bx}" y1="${-hw}" x2="${bx}" y2="${y1}" stroke="${BC}" stroke-width="${lw * 2}" stroke-dasharray="${ts} ${ts * .5}"/><line x1="${bx}" y1="${P * .5}" x2="${-ew / 2}" y2="${P * .5}" stroke="${BC}" stroke-width="${lw}"/>`); PL.seg(bx, -hw, bx, y1, lw * 2); }
+  if (bR !== null) { const bx = span + bR + ew / 2; g.push(`<line x1="${bx}" y1="${-hw}" x2="${bx}" y2="${y1}" stroke="${BC}" stroke-width="${lw * 2}" stroke-dasharray="${ts} ${ts * .5}"/><line x1="${span + ew / 2}" y1="${P * .5}" x2="${bx}" y2="${P * .5}" stroke="${BC}" stroke-width="${lw}"/>`); PL.seg(bx, -hw, bx, y1, lw * 2); }
+  if (bF !== null) { const by = P + bF + ew / 2; g.push(`<line x1="${x0}" y1="${by}" x2="${x1}" y2="${by}" stroke="${BC}" stroke-width="${lw * 2}" stroke-dasharray="${ts} ${ts * .5}"/><line x1="${span * .5}" y1="${fy(span * .5) + ew / 2}" x2="${span * .5}" y2="${by}" stroke="${BC}" stroke-width="${lw}"/>`); PL.seg(x0, by, x1, by, lw * 2); }
+  // pads (draggable)
+  for (const p of lay.pads) {
+    const bad = p.st.st === 'hard' || p.over, deep = p.st.st === 'soft';
+    const col = bad ? '#ffc9c9' : deep ? '#ffd8a8' : '#cfd5dc', sc = bad ? '#c92a2a' : deep ? DC : '#10223a';
+    const drag = p.fi !== undefined ? ` data-pad="${p.m}:${p.fi}" style="cursor:grab"` : '';
+    if (fnd === 'pile') g.push(`<g${drag}><circle cx="${p.x}" cy="${p.y}" r="170" fill="${bad ? '#ffc9c9' : '#fff'}" stroke="${bad ? '#c92a2a' : '#10223a'}" stroke-width="${lw * 2}"/><path d="M${p.x - 170} ${p.y}h340M${p.x} ${p.y - 170}v340" stroke="#10223a" stroke-width="${lw}"/></g>`);
+    else g.push(`<g${drag}><rect x="${p.x - HALF}" y="${p.y - HALF}" width="450" height="450" fill="${col}" stroke="${sc}" stroke-width="${lw * 2}"/><circle cx="${p.x}" cy="${p.y}" r="40" fill="#10223a"/></g>`);
+    const hb = fnd === 'pile' ? 175 : HALF; PL.block(p.x - hb, p.y - hb, p.x + hb, p.y + hb);
   }
-  // labels
-  g.push(T(span / 2, fy(span / 2) - ts * .6, `Front edge beam ${o.R.ok ? o.R.front.sec.replace('RHS', ' RHS') : ''}`, {a: 'middle', k: .78, w: 600}));
-  g.push(T(ts * .6, ts * 1.4, `Wall support / bearer`, {k: .72}));
-  g.push(T(span / 2, Math.min(fy(span / 2) * .5, 600) + ts * .4, `Floor joists 80x40x3 RHS @ 400 c/c, ${o.geo === 'GT' ? 'spanning front to back' : 'spanning side to side'}`, {a: 'middle', k: .7, c: '#53647a'}));
-  // title block
-  const tb = `FOUNDATION PLAN · ${fnd === 'pile' ? 'GROUND SCREWS' : 'CONCRETE PADS 450 × 450 × 450'} · ${lay ? lay.pads.length : 0} NO. · DIMS IN MM TO CENTRES · INDICATIVE, NOT FOR CONSTRUCTION WITHOUT CHECKING`;
-  g.push(T(VB[0] + ts, VB[1] + VB[3] - ts * .9, tb, {k: .8, w: 600}));
-  // drag handles
-  S.drains.forEach((d, i) => { for (const e of [1, 2]) g.push(`<circle data-h="d${i}-${e}" cx="${d['x' + e]}" cy="${d['y' + e]}" r="${ts * .7}" fill="#3b5bdb" stroke="#fff" stroke-width="${lw * 2}" style="cursor:grab"/>`); });
-  S.chambers.forEach((c, i) => g.push(`<circle data-h="c${i}" cx="${c.x}" cy="${c.y}" r="${ts * .6}" fill="#3b5bdb" stroke="#fff" stroke-width="${lw * 2}" style="cursor:grab"/>`));
+  // dimensions
+  const byM = id => lay.pads.filter(p => p.m === id).sort((a, b) => a.t - b.t);
+  const lp = byM('L'), rp = byM('R'), fp = byM('F');
+  chainV([0, ...lp.map(p => p.y)], dL, -HALF, -1);
+  chainV([0, L], dL2, dL, -1);
+  chainV([0, ...rp.map(p => p.y)], dR, span + HALF, 1);
+  chainV([0, Rr], dR2, dR, 1);
+  const fx = [0, ...fp.map(p => p.x), span];
+  chainH(fx, dF, fx.map(x => fy(x) + HALF), 1);
+  chainH([0, span], dT, -hw, -1);
+  splits.forEach(m => {
+    const sp = byM(m.id);
+    if (o.geo === 'GT') chainH([m.A[0], ...sp.map(p => p.x), m.B[0]], m.A[1] - ts * 1.5, m.A[1] - ew / 2, -1);
+    else chainV([0, ...sp.map(p => p.y), m.B[1]], m.A[0] + ts * 1.5, m.A[0] + ew / 2, 1);
+  });
+  // pad IDs (and deepening)
+  for (const p of lay.pads) {
+    const parts = [{t: p.id}];
+    if (p.st.st === 'soft') parts.push({t: ` ↓${f0(p.st.depth)}`, c: DC});
+    const o2 = HALF + ts * .25, sTop = ts * .3;
+    const around = {
+      r: {x: p.x + o2, y: p.y + sTop}, l: {x: p.x - o2, y: p.y + sTop, a: 'end'},
+      b: {x: p.x, y: p.y + o2 + ts * .8, a: 'middle'}, t: {x: p.x, y: p.y - o2, a: 'middle'},
+      br: {x: p.x + o2 * .8, y: p.y + o2 + ts * .6}, bl: {x: p.x - o2 * .8, y: p.y + o2 + ts * .6, a: 'end'},
+      tr: {x: p.x + o2 * .8, y: p.y - o2 * .8}, tl: {x: p.x - o2 * .8, y: p.y - o2 * .8, a: 'end'}
+    };
+    const order = p.m === 'L' ? 'r l tr br t b tl bl' : p.m === 'R' ? 'l r tl bl t b tr br' : p.m === 'F' ? 't b tr tl r l br bl' : 'b t br bl tr tl r l';
+    const far = order.split(' ').map(k => around[k]).map(c => ({...c, x: p.x + (c.x - p.x) * 1.9, y: p.y + (c.y - p.y) * 1.6}));
+    PL.add({parts, w: 600, k: .9, pri: 2, anchor: [p.x, p.y], cands: order.split(' ').map(k => around[k]).concat(far), note: `${p.id}${p.st.st === 'soft' ? ` deepened to ${f0(p.st.depth)} mm` : ''}`});
+  }
+  // drain, chamber and boundary labels
+  S.drains.forEach((d, i) => {
+    const txt = `Drain ${i + 1}: Ø${f0(d.dia)} ${DTYPE[d.type].toLowerCase()}, invert ${f0(d.i1)}–${f0(d.i2)} deep`;
+    const cands = [], flat = Math.abs(d.x2 - d.x1) >= Math.abs(d.y2 - d.y1);
+    for (const t of [.12, .88, .3, .7, .5, .05, .95, .2, .8, .4, .6]) for (const sd of [-1, 1]) {
+      const x = d.x1 + (d.x2 - d.x1) * t, y = d.y1 + (d.y2 - d.y1) * t;
+      const slope = flat ? Math.abs((d.y2 - d.y1) / (d.x2 - d.x1 || 1)) : Math.abs((d.x2 - d.x1) / (d.y2 - d.y1 || 1));
+      if (flat) { const off = d.dia / 2 + ts * .25 + slope * ts * 3; cands.push({x, y: y + sd * off + (sd > 0 ? ts * .65 : -ts * .1), a: 'middle'}); }
+      else { const off = d.dia / 2 + ts * .3 + slope * ts * 3; cands.push({x: x + sd * off, y: y + ts * .3, a: sd > 0 ? 'start' : 'end'}); }
+    }
+    PL.add({text: txt, alts: [`Drain ${i + 1}: Ø${f0(d.dia)}, invert ${f0(d.i1)}–${f0(d.i2)}`, `D${i + 1} Ø${f0(d.dia)}`], note: txt, c: BLUE, w: 600, k: .8, pri: 3, cands, anchor: [d.x1, d.y1]});
+  });
+  S.chambers.forEach((c, i) => {
+    const h = c.size / 2 + ts * .3;
+    PL.add({text: `${c.type === 'public' ? 'MH' : 'IC'} ${i + 1}, invert ${f0(c.depth)} deep`, c: BLUE, w: 600, k: .8, pri: 3, anchor: [c.x, c.y],
+      cands: [{x: c.x + h, y: c.y + ts * .3}, {x: c.x - h, y: c.y + ts * .3, a: 'end'}, {x: c.x, y: c.y + h + ts * .7, a: 'middle'}, {x: c.x, y: c.y - h, a: 'middle'}]});
+  });
+  const bLab = (x, ylist, rot, a) => ylist.map(y => ({x, y, r: rot, a}));
+  if (bL !== null) {
+    const bx = -bL - ew / 2;
+    PL.add({text: 'BOUNDARY', c: BC, w: 600, k: .8, pri: 4, alts: ['BDY'], note: 'Left boundary', cands: bLab(bx - ts * .45, [y1 - ts, P * .2, P * .8, P * .5, P * .35, P * .65], -90, 'end').concat(bLab(bx + ts * 1.15, [y1 - ts, P * .2, P * .8], -90, 'end'))});
+    PL.add({text: f0(bL), c: BC, k: .8, pri: 3, anchor: [bx, P * .5], cands: [{x: bx + bL / 2 + ew / 4, y: P * .5 - ts * .3, a: 'middle'}, {x: bx + bL / 2, y: P * .5 + ts * 1.0, a: 'middle'}, {x: bx - ts * .3, y: P * .5 + ts * .3, a: 'end'}], note: `Left boundary ${f0(bL)} mm from base`});
+  }
+  if (bR !== null) {
+    const bx = span + bR + ew / 2;
+    PL.add({text: 'BOUNDARY', c: BC, w: 600, k: .8, pri: 4, alts: ['BDY'], note: 'Right boundary', cands: bLab(bx + ts * 1.15, [y1 - ts, P * .2, P * .8, P * .5, P * .35, P * .65], -90, 'end').concat(bLab(bx - ts * .45, [y1 - ts, P * .2, P * .8], -90, 'end'))});
+    PL.add({text: f0(bR), c: BC, k: .8, pri: 3, anchor: [bx, P * .5], cands: [{x: span + ew / 2 + bR / 2, y: P * .5 - ts * .3, a: 'middle'}, {x: span + ew / 2 + bR / 2, y: P * .5 + ts * 1.0, a: 'middle'}, {x: bx + ts * .3, y: P * .5 + ts * .3}], note: `Right boundary ${f0(bR)} mm from base`});
+  }
+  if (bF !== null) {
+    const by = P + bF + ew / 2;
+    PL.add({text: 'BOUNDARY', c: BC, w: 600, k: .8, pri: 4, alts: ['BDY'], note: 'Front boundary', cands: [{x: x1 - ts * .3, y: by - ts * .45, a: 'end'}, {x: x0 + ts * .3, y: by - ts * .45}, {x: x1 - ts * .3, y: by + ts * 1.15, a: 'end'}, {x: x0 + ts * .3, y: by + ts * 1.15}, {x: (x0 + x1) / 2, y: by + ts * 1.15, a: 'middle'}]});
+    PL.add({text: f0(P + bF - fy(span * .5)), c: BC, k: .8, pri: 3, anchor: [span * .5, by], cands: [.5, .25, .75].flatMap(f => [{x: span * .5 + ts * .3, y: (fy(span * .5) + by) / 2 + ts * .3 + (f - .5) * ts * 4}, {x: span * .5 - ts * .3, y: (fy(span * .5) + by) / 2 + ts * .3 + (f - .5) * ts * 4, a: 'end'}]), note: `Front boundary ${f0(bF)} mm from base`});
+  }
+  // bridging notes
+  lay.members.forEach(m => m.spans.filter(s => s.crosses.length).forEach(s => {
+    const cands = [];
+    for (const f of [.5, .3, .7, .2, .8]) {
+      const [ax, ay] = m.at(s.t0 + (s.t1 - s.t0) * f);
+      if (Math.abs(m.uy) > .7) cands.push({x: ax + 40 + ts * .25, y: ay + ts * .3}, {x: ax - 40 - ts * .25, y: ay + ts * .3, a: 'end'});
+      else cands.push({x: ax, y: up(ay, .74), a: 'middle'}, {x: ax, y: dn(ay, .74), a: 'middle'});
+    }
+    PL.add({text: `bridges ${f0(s.len)} (max ${f0(m.Lmax)})`, alts: [`bridges ${f0(s.len)}`], c: '#2b8a3e', w: 600, k: .74, pri: 6, cands, anchor: m.at((s.t0 + s.t1) / 2),
+      note: `${m.name} bridges drain ${s.crosses.join(', ')}: ${f0(s.len)} mm span, ${f0(m.Lmax)} mm max`});
+  }));
+  // member labels
+  const fm = lay.members.find(m => m.id === 'F');
+  PL.add({text: `Front edge beam ${o.R.front.sec.replace('RHS', ' RHS')}`, alts: [o.R.front.sec.replace('RHS', ' RHS')], w: 600, k: .78, pri: 7, note: `Front edge beam ${o.R.front.sec.replace('RHS', ' RHS')}`, cands: [.5, .3, .7, .2, .8, .1, .9].flatMap(f => { const [ax, ay] = fm.at(fm.len * f); return [{x: ax, y: up(ay), a: 'middle'}, {x: ax, y: dn(ay), a: 'middle'}, {x: ax, y: dn(ay) + ts * 1.15, a: 'middle'}, {x: ax, y: up(ay) - ts * 1.1, a: 'middle'}]; })});
+  splits.forEach(m => {
+    const lab = `${m.name} ${o.R.ib.sec.replace('RHS', ' RHS')} at ${f0(o.geo === 'GT' ? m.A[1] : m.A[0])} from ${o.geo === 'GT' ? 'house wall' : 'left edge'}`;
+    const cands = [];
+    for (const f of [.5, .25, .75, .15, .85]) {
+      const [ax, ay] = m.at(m.len * f);
+      if (o.geo === 'GT') cands.push({x: ax, y: dn(ay, .74), a: 'middle'}, {x: ax, y: up(ay, .74), a: 'middle'});
+      else cands.push({x: ax - 40 - ts * .2 - .26 * ts * .74, y: ay, r: -90, a: 'middle'}, {x: ax + 40 + ts * .2 + .86 * ts * .74, y: ay, r: -90, a: 'middle'});
+    }
+    PL.add({text: lab, alts: [`${m.name.replace(' beam', '')} ${o.R.ib.sec.replace('RHS', ' RHS')}`, `Splitter ${m.id.slice(1)}`], w: 600, k: .74, pri: 7, cands, note: lab});
+  });
+  const jtxt = `Floor joists 80x40x3 RHS at 400 c/c, spanning ${o.geo === 'GT' ? 'front to back' : 'side to side'}`;
+  const jc = [];
+  for (const fy0 of [.18, .5, .82, .35, .65]) for (const fx0 of [.5, .3, .7]) jc.push({x: span * fx0, y: Math.min(L, Rr) * fy0, a: 'middle'});
+  PL.add({text: jtxt, alts: ['Joists 80x40x3 RHS at 400 c/c', 'Joists at 400 c/c'], c: '#53647a', k: .72, pri: 8, cands: jc, note: jtxt});
+  PL.add({text: 'Wall support / bearer', k: .72, pri: 8, cands: [{x: ts * .6, y: ts * 1.3}, {x: span - ts * .6, y: ts * 1.3, a: 'end'}, {x: span / 2, y: ts * 1.3, a: 'middle'}], note: 'Wall support / bearer along the house wall'});
+  // title line along the bottom, kept clear first
+  const tb = `FOUNDATION PLAN · ${fnd === 'pile' ? 'GROUND SCREWS' : 'CONCRETE PADS 450 × 450 × 450'} · ${lay.pads.length} NO. · DIMENSIONS IN MM TO CENTRES · INDICATIVE`;
+  PL.add({text: tb, w: 600, k: .78, pri: 0, cands: [{x: VB[0] + ts, y: VB[1] + VB[3] - ts * .9}]});
+  const placed = PL.run(ts);
+  g.push(placed.svg);
+  // drag handles for drains and chambers
+  S.drains.forEach((d, i) => { for (const e of [1, 2]) g.push(`<circle data-h="d${i}-${e}" cx="${d['x' + e]}" cy="${d['y' + e]}" r="${ts * .7}" fill="${BLUE}" stroke="#fff" stroke-width="${lw * 2}" style="cursor:grab"/>`); });
+  S.chambers.forEach((c, i) => g.push(`<circle data-h="c${i}" cx="${c.x}" cy="${c.y}" r="${ts * .6}" fill="${BLUE}" stroke="#fff" stroke-width="${lw * 2}" style="cursor:grab"/>`));
   svg.innerHTML = g.join('');
+  $('pnotes').innerHTML = placed.notes.length ? `<ol>${placed.notes.map(n => `<li value="${n.n}">${esc(n.text)}</li>`).join('')}</ol>` : '';
 }
 
 function run() {
   const o = compute(); RES = o;
+  $('resetPads').hidden = !(S.ov && Object.keys(S.ov).length);
   renderTop(o); renderPlan(o);
   if (!dragging) renderTables(o);
   try { localStorage.setItem('basecalc-v1', JSON.stringify(S)); } catch (e) {}
@@ -885,7 +1041,7 @@ $('form').addEventListener('input', e => {
 $('form').addEventListener('submit', e => e.preventDefault());
 $('form').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.p !== undefined) { S = structuredClone(PRESETS[+b.dataset.p][1]); toForm(); run(); }
+  if (b.dataset.p !== undefined) { S = structuredClone(PRESETS[+b.dataset.p][1]); S.ov = {}; toForm(); run(); }
   if (b.dataset.del) { const k = b.dataset.del; (k[0] === 'd' ? S.drains : S.chambers).splice(+k.slice(1), 1); drawItems(); run(); }
   if (b.id === 'addDrain') { S.drains.push({type: 'private', dia: 100, x1: -1000, y1: Math.round(+S.left / 2 / 10) * 10, x2: +S.span + 1000, y2: Math.round(+S.left / 2 / 10) * 10, i1: 600, i2: 700}); drawItems(); run(); }
   if (b.id === 'addCh') { S.chambers.push({type: 'private', x: Math.round(+S.span / 2), y: +S.left + 1000, size: 450, depth: 600}); drawItems(); run(); }
@@ -893,14 +1049,22 @@ $('form').addEventListener('click', e => {
 const svg = $('plan');
 const toMM = ev => { const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY; const p = pt.matrixTransform(svg.getScreenCTM().inverse()); return [Math.round(p.x / 10) * 10, Math.round(p.y / 10) * 10]; };
 svg.addEventListener('pointerdown', ev => {
-  const h = ev.target.closest('[data-h]'); if (!h) return;
-  dragging = h.dataset.h; svg.setPointerCapture(ev.pointerId); ev.preventDefault();
+  const h = ev.target.closest('[data-h],[data-pad]'); if (!h) return;
+  dragging = h.dataset.h || 'p:' + h.dataset.pad; svg.setPointerCapture(ev.pointerId); ev.preventDefault();
 });
 let raf = 0;
 svg.addEventListener('pointermove', ev => {
   if (!dragging) return;
   const [x, y] = toMM(ev);
-  if (dragging[0] === 'd') { const [i, e] = dragging.slice(1).split('-'); S.drains[+i]['x' + e] = x; S.drains[+i]['y' + e] = y; }
+  if (dragging[0] === 'p') {
+    const [, mid, fi] = dragging.split(':'), m = RES && RES.lay && RES.lay.members.find(q => q.id === mid);
+    if (!m) return;
+    const i = +fi, free = m.free.slice(), n = free.length;
+    const lo = i ? free[i - 1] + 600 : m.lo, hi = i < n - 1 ? free[i + 1] - 600 : m.len - m.hiGap;
+    const t = Math.round(clamp((x - m.A[0]) * m.ux + (y - m.A[1]) * m.uy, lo, hi) / 10) * 10;
+    if (t === free[i]) return;
+    free[i] = t; S.ov = S.ov || {}; S.ov[mid] = {sig: m.sig, ts: free, auto: m.auto};
+  } else if (dragging[0] === 'd') { const [i, e] = dragging.slice(1).split('-'); S.drains[+i]['x' + e] = x; S.drains[+i]['y' + e] = y; }
   else { S.chambers[+dragging.slice(1)].x = x; S.chambers[+dragging.slice(1)].y = y; }
   if (!raf) raf = requestAnimationFrame(() => { raf = 0; run(); });
 });
@@ -908,6 +1072,10 @@ const endDrag = () => { if (!dragging) return; dragging = null; drawItems(); run
 svg.addEventListener('pointerup', endDrag); svg.addEventListener('pointercancel', endDrag);
 
 const say = t => { $('copied').textContent = t; setTimeout(() => $('copied').textContent = '', 2500); };
+$('resetPads').addEventListener('click', () => { S.ov = {}; run(); });
+const setEng = on => { document.body.classList.toggle('simple', !on); $('eng').checked = on; try { localStorage.setItem('basecalc-eng', on ? '1' : '0'); } catch (e) {} };
+$('eng').addEventListener('change', e => setEng(e.target.checked));
+{ let on = false; try { on = localStorage.getItem('basecalc-eng') === '1'; } catch (e) {} setEng(on); }
 $('copySvg').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${svg.getAttribute('viewBox')}">${svg.innerHTML}</svg>`); say('Plan copied as SVG'); } catch (e) { say('Copy was blocked'); }
 });
@@ -918,6 +1086,7 @@ $('copySch').addEventListener('click', async () => {
 });
 
 toForm(); run();
+if (document.fonts) document.fonts.ready.then(() => run());
 }
 </script>
 </body>
