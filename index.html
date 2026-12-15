@@ -59,6 +59,8 @@ legend{font-family:Outfit,sans-serif;font-weight:600;font-size:16px;padding:0 6p
 .item header{display:flex;justify-content:space-between;align-items:center;gap:8px;font-weight:600}
 .item header button{min-height:36px;padding:0 10px;font-size:14px}
 .row{display:flex;gap:8px;flex-wrap:wrap}
+.step{border-left:4px solid var(--acc);padding:6px 0 6px 10px;display:grid;gap:8px}.step.done{border-color:#2f9e44}
+#pickBar{position:sticky;top:8px;z-index:3;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;background:#9c36b5;color:#fff;border-radius:10px;padding:8px 12px;margin-bottom:8px;font-weight:600}#pickBar input,#pickBar select{color:#10223a;background:#fff}#pickBar button{min-height:36px;background:#fff;color:#10223a;border:0}
 .aibox{border:1px solid var(--sky);border-radius:8px;padding:10px;display:grid;gap:8px;background:var(--bg)}.row button{flex:1}
 #presets{display:flex;gap:8px;flex-wrap:wrap}#presets button{font-size:14px;min-height:40px;padding:0 10px}
 #planbox{position:sticky;top:12px;align-self:start}
@@ -110,6 +112,12 @@ legend{font-family:Outfit,sans-serif;font-weight:600;font-size:16px;padding:0 6p
 <div><label for="maxD">Deepest practical pad (mm)</label><input id="maxD" type="number" inputmode="numeric" step="50"></div>
 </div>
 </fieldset>
+<fieldset><legend>Existing house plan</legend>
+<p class="hint">Optional but best: upload Resi's measured plan of the house (PDF or image). It goes under the base at true scale, and the CCTV drawing can be matched onto it.</p>
+<input type="file" id="plFile" accept="application/pdf,.pdf,image/*" aria-label="House plan">
+<p class="hint" id="plMsg" aria-live="polite"></p>
+<div id="plPanel"></div>
+</fieldset>
 <fieldset><legend>CCTV drainage survey</legend>
 <p class="hint">Upload the drainage survey PDF. The red (foul) and blue (surface) runs on its drawing are traced onto the plan as estimated routes, with pipe sizes and depths from the survey sections.</p>
 <input type="file" id="svFile" accept="application/pdf,.pdf" aria-label="Survey PDF">
@@ -121,6 +129,7 @@ legend{font-family:Outfit,sans-serif;font-weight:600;font-size:16px;padding:0 6p
 </fieldset>
 </form>
 <div id="planbox">
+<div id="pickBar" hidden><span id="pickText"></span><button type="button" id="pickX">Cancel</button></div>
 <div id="sheet"><svg id="plan" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Foundation plan"></svg>
 <div id="legend">
 <span><i style="background:#cfd5dc;border:1px solid #10223a"></i>Concrete pad 450 sq</span>
@@ -134,7 +143,7 @@ legend{font-family:Outfit,sans-serif;font-weight:600;font-size:16px;padding:0 6p
 <span><i style="background:#f08c00;transform:rotate(45deg) scale(.6)"></i>Snap point while dragging</span>
 </div></div>
 <div id="pnotes"></div>
-<div id="plantools"><button type="button" id="resetPads" hidden>Reset pad positions</button><button type="button" id="copySvg">Copy plan as SVG</button><button type="button" id="copySch">Copy pad schedule</button><span id="copied" class="hint" aria-live="polite" style="align-self:center"></span></div>
+<div id="plantools"><label class="chk" style="min-height:40px"><input type="checkbox" id="fitAll">Show whole drawings</label><button type="button" id="resetPads" hidden>Reset pad positions</button><button type="button" id="copySvg">Copy plan as SVG</button><button type="button" id="copySch">Copy pad schedule</button><span id="copied" class="hint" aria-live="polite" style="align-self:center"></span></div>
 </div>
 </section>
 
@@ -397,7 +406,7 @@ const FIELDS = ['job', 'span', 'left', 'right', 'same', 'roof', 'wallp', 'wallH'
 function toForm() {
   for (const k of FIELDS) { const el = $(k); if (el.type === 'checkbox') el.checked = !!S[k]; else el.value = S[k] ?? ''; }
   $('right').disabled = !!S.same;
-  drawItems(); drawSurvey();
+  drawItems(); drawSurvey(); drawPlan(); $('fitAll').checked = !!S.fitAll;
 }
 function fromForm() {
   for (const k of FIELDS) {
@@ -741,11 +750,130 @@ async function renderDrawing(d) {
 }
 
 // ---------- survey placed on the plan ----------
-let SV = null, CAL = null; // SV: survey PDF kept in memory for switching drawing pages
-const svT = (px, py) => { const v = S.survey, a = v.rot * Math.PI / 180, dx = (px - v.cx) * v.sc, dy = (py - v.cy) * v.sc; return [v.tx + dx * Math.cos(a) - dy * Math.sin(a), v.ty + dx * Math.sin(a) + dy * Math.cos(a)]; };
-const svInv = (x, y) => { const v = S.survey, a = -v.rot * Math.PI / 180, dx = x - v.tx, dy = y - v.ty; return [v.cx + (dx * Math.cos(a) - dy * Math.sin(a)) / v.sc, v.cy + (dx * Math.sin(a) + dy * Math.cos(a)) / v.sc]; };
+let SV = null, PICK = null, PLDOC = null; // SV/PLDOC: PDFs kept in memory for switching pages; PICK: click-on-plan tool
+// drawing px -> plan mm for an underlay layer (survey or house plan)
+const LT = (v, px, py) => { const a = v.rot * Math.PI / 180, dx = (px - v.cx) * v.sc, dy = (py - v.cy) * v.sc; return [v.tx + dx * Math.cos(a) - dy * Math.sin(a), v.ty + dx * Math.sin(a) + dy * Math.cos(a)]; };
+const LTi = (v, x, y) => { const a = -v.rot * Math.PI / 180, dx = x - v.tx, dy = y - v.ty; return [v.cx + (dx * Math.cos(a) - dy * Math.sin(a)) / v.sc, v.cy + (dx * Math.sin(a) + dy * Math.cos(a)) / v.sc]; };
+const svT = (px, py) => LT(S.survey, px, py), svInv = (x, y) => LTi(S.survey, x, y);
+// move/rotate (and optionally scale) a layer so drawing points p1, p2 land on plan points t1, t2
+function fitTwo(v, p1, p2, t1, t2, keepScale) {
+  const dp = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]), dt = Math.hypot(t2[0] - t1[0], t2[1] - t1[1]);
+  if (dp < 1e-6 || dt < 1e-6) return;
+  if (!keepScale) v.sc = dt / dp;
+  v.rot = (Math.atan2(t2[1] - t1[1], t2[0] - t1[0]) - Math.atan2(p2[1] - p1[1], p2[0] - p1[0])) * 180 / Math.PI;
+  const r = v.rot * Math.PI / 180, dx = (p1[0] - v.cx) * v.sc, dy = (p1[1] - v.cy) * v.sc;
+  v.tx = t1[0] - (dx * Math.cos(r) - dy * Math.sin(r)); v.ty = t1[1] - (dx * Math.sin(r) + dy * Math.cos(r));
+}
+// put the layer's chosen wall (left end a, right end b, as seen from outside) on the house wall line
+function placeOnWall(v) {
+  if (!v || !v.wall) return;
+  const [a, b] = v.wall, L = Math.hypot(b[0] - a[0], b[1] - a[1]) * v.sc, off = +v.off || 0;
+  fitTwo(v, a, b, [-off, 0], [-off + L, 0], true); v.placed = true;
+}
+// a survey matched to the house plan follows the plan when the plan moves
+function refitSurvey() { const v = S.survey, m = v && v.match; if (!m || !S.plan || !m.t1) return; fitTwo(v, m.s1, m.s2, LT(S.plan, m.t1[0], m.t1[1]), LT(S.plan, m.t2[0], m.t2[1]), false); }
+function layerBox(v) { const x0 = v.ix0 || 0, y0 = v.iy0 || 0, x1 = x0 + (v.imw || v.iw), y1 = y0 + (v.imh || v.ih); return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(p => LT(v, p[0], p[1])); }
+
+// ---- house plan underlay (Resi's measured drawing) ----
+async function loadPlan(file) {
+  const msg = $('plMsg'); msg.textContent = 'Reading the plan…';
+  try {
+    if (/pdf$/i.test(file.type) || /\.pdf$/i.test(file.name)) {
+      const pdfjs = await loadPdfJs();
+      PLDOC = await pdfjs.getDocument({data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false}).promise;
+      await usePlanPage(1, file.name);
+    } else {
+      const url = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(file); });
+      const img = new Image(); img.src = url; await img.decode();
+      const W = Math.min(2000, img.naturalWidth), H = Math.round(img.naturalHeight * W / img.naturalWidth), c = document.createElement('canvas'); c.width = W; c.height = H;
+      const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.drawImage(img, 0, 0, W, H);
+      PLDOC = null;
+      S.plan = {name: file.name, img: c.toDataURL('image/jpeg', .75), iw: W, ih: H, cx: W / 2, cy: H / 2, sc: 10, rot: 0, tx: +S.span / 2, ty: -H * 5, show: true, op: .6, off: 0, placed: false, scales: [], scale: '', scaleFrom: 'not set: use Set scale from 2 points', page: 1, pages: 1};
+      drawPlan(); run();
+    }
+    msg.textContent = '';
+  } catch (e) { msg.textContent = 'Could not read that file: ' + (e.message || e); }
+}
+async function usePlanPage(p, name) {
+  const page = await PLDOC.getPage(p), v1 = page.getViewport({scale: 1}), W = 2000, vp = page.getViewport({scale: W / v1.width});
+  const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+  await page.render({canvasContext: x, viewport: vp}).promise;
+  const t = (await page.getTextContent()).items.map(i => i.str).join(' ');
+  const scales = [...new Set([...t.matchAll(/1\s*:\s*(\d{1,4})/g)].map(m => +m[1]).filter(n => n >= 5 && n <= 2500))];
+  const paperMm = v1.width * 25.4 / 72, mmPerPxAt1 = paperMm / c.width;
+  const prev = S.plan;
+  const den = scales[0] || 0;
+  S.plan = {name: name || (prev && prev.name) || 'Plan', img: c.toDataURL('image/jpeg', .72), iw: c.width, ih: c.height, cx: c.width / 2, cy: c.height / 2,
+    sc: den ? mmPerPxAt1 * den : 10, mmPerPxAt1, rot: 0, tx: +S.span / 2, ty: -c.height * (den ? mmPerPxAt1 * den : 10) / 2, show: true, op: .6, off: prev ? prev.off : 0, placed: false,
+    scales, scale: den ? String(den) : '', scaleFrom: den ? `1:${den} printed on the drawing (check the paper size matches)` : 'not found on the drawing: use Set scale from 2 points', page: p, pages: PLDOC.numPages};
+  drawPlan(); run();
+}
+function drawPlan() {
+  const v = S.plan, box = $('plPanel');
+  if (!v) { box.innerHTML = ''; return; }
+  box.innerHTML = `<div class="item"><header>${esc(v.name)}<button type="button" data-pl="del">Remove</button></header>
+  ${v.pages > 1 && PLDOC ? `<div><label for="plPage">Page</label><select id="plPage">${Array.from({length: v.pages}, (_, i) => `<option value="${i + 1}"${i + 1 === v.page ? ' selected' : ''}>Page ${i + 1}</option>`).join('')}</select></div>` : ''}
+  <p class="hint">Scale: ${esc(v.scaleFrom)}.</p>
+  ${v.mmPerPxAt1 ? `<div class="two"><div><label for="plScale">Drawing scale 1:</label><input id="plScale" type="number" step="1" value="${v.scale}" list="plScales"><datalist id="plScales">${v.scales.map(s => `<option value="${s}">`).join('')}</datalist></div><div style="align-self:end"><button type="button" data-pl="cal" style="width:100%">Set scale from 2 points</button></div></div>` : `<button type="button" data-pl="cal">Set scale from 2 points</button>`}
+  <div class="step"><strong>${v.placed ? 'Placed on the base' : 'Place it on the base'}</strong>
+  <p class="hint">Click the two ends of the house wall the base is built against, left end first as seen standing in the garden facing the house.</p>
+  <div class="two"><div><label for="plOff">Base left edge from that wall's left end (mm)</label><input id="plOff" type="number" step="50" value="${+v.off || 0}"></div><div style="align-self:end"><button type="button" data-pl="wall" style="width:100%">${v.placed ? 'Pick the wall again' : 'Pick the wall ends'}</button></div></div></div>
+  <label class="chk"><input type="checkbox" id="plShow"${v.show ? ' checked' : ''}>Show the plan</label>
+  <div><label for="plOp">Plan strength</label><input type="range" id="plOp" min=".1" max="1" step=".05" value="${v.op}" style="min-height:32px"></div>
+  </div>`;
+}
+
+// ---- click tool on the plan: pick wall ends, match points, measure for scale ----
+function startPick(mode, layer) {
+  const steps = {
+    wall: ['Click the LEFT end of the wall the base is against (as seen from the garden).', 'Now click the RIGHT end of that wall.'],
+    match: ['Click a clear feature on the CCTV drawing, such as MH1 or a house corner.', 'Click where that same feature is on your house plan.', 'Click a second feature on the CCTV drawing, well away from the first (for example MH2).', 'Click where that feature is on your house plan.'],
+    cal: ['Click the first of two points a known distance apart.', 'Click the second point.']
+  }[mode];
+  PICK = {mode, layer, pts: [], steps};
+  showPick(); run();
+}
+function showPick() {
+  const bar = $('pickBar');
+  if (!PICK) { bar.hidden = true; return; }
+  bar.hidden = false;
+  if (PICK.mode === 'cal' && PICK.pts.length === 2) {
+    const [a, b] = PICK.pts, d = Math.hypot(b[0] - a[0], b[1] - a[1]), v = PICK.layer === 'plan' ? S.plan : S.survey;
+    const secs = PICK.layer === 'survey' && v.sections ? v.sections.filter(s => s.len) : [];
+    $('pickText').innerHTML = `Those points are ${f0(d)} mm apart at the current scale. Real distance (mm): <input id="pickD" type="number" step="10" style="width:9em;min-height:36px" value="${Math.round(d)}">${secs.length ? ` <select id="pickS" style="width:auto;min-height:36px"><option value="">or a surveyed section…</option>${secs.map(s => `<option value="${Math.round(s.len * 1000)}">${esc(s.up)} → ${esc(s.dn)}: ${s.len} m</option>`).join('')}</select>` : ''} <button type="button" id="pickOk" style="min-height:36px">Apply</button>`;
+  } else $('pickText').textContent = `Step ${PICK.pts.length + 1} of ${PICK.steps.length}: ${PICK.steps[PICK.pts.length]}`;
+}
+function pickClick(q) {
+  if (!PICK) return;
+  if (PICK.mode === 'cal' && PICK.pts.length >= 2) return;
+  PICK.pts.push(q);
+  const n = PICK.pts.length, v = PICK.layer === 'plan' ? S.plan : S.survey;
+  if (PICK.mode === 'wall' && n === 2) {
+    v.wall = PICK.pts.map(p => LTi(v, p[0], p[1])); placeOnWall(v);
+    if (PICK.layer === 'plan') { S.plan.placed = true; refitSurvey(); }
+    PICK = null; drawPlan(); drawSurvey();
+  } else if (PICK.mode === 'match' && n === 4) {
+    const [s1, t1, s2, t2] = PICK.pts, v2 = S.survey;
+    const m = {s1: LTi(v2, s1[0], s1[1]), s2: LTi(v2, s2[0], s2[1]), t1: S.plan ? LTi(S.plan, t1[0], t1[1]) : null, t2: S.plan ? LTi(S.plan, t2[0], t2[1]) : null};
+    fitTwo(v2, m.s1, m.s2, t1, t2, false);
+    v2.match = S.plan ? m : null; v2.placed = true; v2.matched = true; v2.scaleFrom = 'matching two points to your house plan'; PICK = null; drawSurvey();
+  }
+  showPick(); run();
+}
+function applyCal() {
+  const d = +($('pickD') && $('pickD').value), v = PICK && (PICK.layer === 'plan' ? S.plan : S.survey);
+  if (!v || !(d > 0) || PICK.pts.length < 2) return;
+  const [a, b] = PICK.pts, cur = Math.hypot(b[0] - a[0], b[1] - a[1]); if (cur < 1) return;
+  const pa = LTi(v, a[0], a[1]); v.sc *= d / cur; const na = LT(v, pa[0], pa[1]); v.tx += a[0] - na[0]; v.ty += a[1] - na[1];
+  v.scaleFrom = 'two points you picked'; if (v.mmPerPxAt1) v.scale = String(Math.round(v.sc / v.mmPerPxAt1));
+  if (v.wall && v.placed && !v.matched) placeOnWall(v);
+  if (PICK.layer === 'plan') refitSurvey();
+  PICK = null; showPick(); drawPlan(); drawSurvey(); run();
+}
+
 function surveyItems() {
-  const v = S.survey; if (!v || !v.on || !v.segs) return {dr: [], ch: []};
+  const v = S.survey; if (!v || !v.on || !v.segs || !v.placed) return {dr: [], ch: []};
   const span = +S.span, L = +S.left, Rr = +S.right, poly = [[0, 0], [span, 0], [span, Rr], [0, L]];
   const dr = [], ch = []; let kF = 0, kS = 0, kC = 0;
   for (const q of v.segs) {
@@ -773,7 +901,11 @@ async function loadSurvey(file) {
   } catch (e) { $('svMsg').textContent = 'Could not read that PDF: ' + (e.message || e); }
 }
 async function useDrawing(di) {
-  const res = SV.res, d = res.drawings[di], img = await renderDrawing(d);
+  const res = SV.res, d = res.drawings[di], full = await renderDrawing(d);
+  const bx = d.box, ix0 = Math.max(0, Math.floor(bx.x0)), iy0 = Math.max(0, Math.floor(bx.y0)), imw = Math.min(Math.round(d.vp.width), Math.ceil(bx.x1)) - ix0, imh = Math.min(Math.round(d.vp.height), Math.ceil(bx.y1)) - iy0;
+  const im0 = new Image(); im0.src = full; await im0.decode();
+  const cc = document.createElement('canvas'); cc.width = imw; cc.height = imh; const cx2 = cc.getContext('2d'); cx2.drawImage(im0, ix0, iy0, imw, imh, 0, 0, imw, imh);
+  const img = cc.toDataURL('image/jpeg', .75);
   const secs = res.sections, cfg = {};
   for (const use of ['foul', 'surface']) {
     const ss = secs.filter(s => s.use === use || (use === 'foul' && s.use === 'combined'));
@@ -785,10 +917,10 @@ async function useDrawing(di) {
   const pageMm = d.vp.width / d.vp.scale * 25.4 / 72;
   const sc = secMax && longest ? secMax * 1000 / longest : pageMm * 100 / d.vp.width; // else assume 1:100
   const xs = d.segs.flatMap(q => [q.x1, q.x2]), ys = d.segs.flatMap(q => [q.y1, q.y2]);
-  S.survey = {name: res.name, di, pages: res.drawings.map(x => x.title), img, iw: Math.round(d.vp.width), ih: Math.round(d.vp.height),
+  S.survey = {name: res.name, di, pages: res.drawings.map(x => x.title), img, ix0, iy0, imw, imh, iw: Math.round(d.vp.width), ih: Math.round(d.vp.height),
     segs: d.segs.map(q => ({x1: Math.round(q.x1), y1: Math.round(q.y1), x2: Math.round(q.x2), y2: Math.round(q.y2), use: q.use})), rects: d.rects.map(r => ({x: Math.round(r.x), y: Math.round(r.y), w: r.w, h: r.h, use: r.use})),
     cx: (Math.min(...xs) + Math.max(...xs)) / 2, cy: (Math.min(...ys) + Math.max(...ys)) / 2, sc, tx: +S.span / 2, ty: Math.max(+S.left, +S.right) / 2, rot: 0,
-    box: d.box, notes: (res.notes || '').slice(0, 2000), on: true, show: true, near: true, op: .45, cfg, shared: res.shared, scaleFrom: secMax ? 'the longest surveyed section' : 'an assumed 1:100 drawing',
+    box: d.box, notes: (res.notes || '').slice(0, 2000), on: true, show: true, near: true, op: .45, placed: false, off: 0, cfg, shared: res.shared, scaleFrom: secMax ? 'the longest surveyed section' : 'an assumed 1:100 drawing',
     sections: secs.map(s => ({up: s.up, dn: s.dn, len: s.len, dia: s.dia, use: s.use, dUp: s.dUp, dDn: s.dDn}))};
   drawSurvey(); run();
 }
@@ -801,28 +933,36 @@ function aiBlock(v) {
   <button type="button" id="aiGo" data-sv="ai">${ai ? 'Read again with AI' : 'Read survey with AI'}</button>
   <p class="hint" id="aiMsg" aria-live="polite"></p>
   ${ai ? `${ai.summary ? `<p class="hint">${esc(ai.summary)}</p>` : ''}${ai.warnings.length ? `<ul class="hint" style="margin:0;padding-left:18px">${ai.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
-  ${ai.walls.length ? `<div class="two"><div><label for="aiWall">Base is against</label><select id="aiWall">${ai.walls.map((w, i) => `<option value="${i}"${i === ai.wall ? ' selected' : ''}>${esc(w.name)} wall</option>`).join('')}</select></div><div><label for="aiOff">Base left edge from wall's left end (mm)</label><input id="aiOff" type="number" step="50" value="${+ai.offset || 0}"></div></div><p class="hint">Left end as seen standing outside, facing that wall. Drag the purple handles to fine-tune.</p>` : '<p class="hint">No house wall found: line the drawing up by hand.</p>'}` : ''}
+  ${ai.walls.length ? `<div><label for="aiWall">Base is against</label><select id="aiWall">${ai.walls.map((w, i) => `<option value="${i}"${i === ai.wall ? ' selected' : ''}>${esc(w.name)} wall</option>`).join('')}</select></div><p class="hint">Set the base's distance from that wall's left end above.</p>` : '<p class="hint">No house wall found: line the drawing up by hand.</p>'}` : ''}
   </div>`;
 }
 function drawSurvey() {
   const v = S.survey, box = $('svPanel');
   if (!v) { box.innerHTML = ''; return; }
   const nF = v.segs.filter(q => q.use === 'foul').length, nS = v.segs.length - nF;
-  const opt = (k, val) => Object.entries(DTYPE).map(([a, b]) => `<option value="${a}"${val === a ? ' selected' : ''}>${b}</option>`).join('');
-  const cfgRow = use => `<div class="three"><div><label>${use === 'foul' ? 'Foul runs' : 'Surface runs'}</label><select data-cfg="${use}.type">${opt(use, v.cfg[use].type)}</select></div><div><label>Pipe Ø (mm)</label><input type="number" data-cfg="${use}.dia" value="${+v.cfg[use].dia}"></div><div><label>Invert depth</label><input type="number" step="10" data-cfg="${use}.depth" value="${+v.cfg[use].depth}"></div></div>`;
+  const opt = val => Object.entries(DTYPE).map(([a, b]) => `<option value="${a}"${val === a ? ' selected' : ''}>${b}</option>`).join('');
+  const cfgRow = use => `<div class="three"><div><label>${use === 'foul' ? 'Foul runs' : 'Surface runs'}</label><select data-cfg="${use}.type">${opt(v.cfg[use].type)}</select></div><div><label>Pipe Ø (mm)</label><input type="number" data-cfg="${use}.dia" value="${+v.cfg[use].dia}"></div><div><label>Invert depth</label><input type="number" step="10" data-cfg="${use}.depth" value="${+v.cfg[use].depth}"></div></div>`;
+  const how = v.matched ? 'Matched to your house plan.' : v.ai && v.placed ? 'Placed from the AI reading.' : v.placed ? 'Placed on the base.' : '';
   box.innerHTML = `<div class="item">
   <header>${esc(v.name)}<button type="button" id="svDel">Remove</button></header>
   ${SV && SV.res.drawings.length > 1 ? `<div><label for="svPage">Drawing</label><select id="svPage">${v.pages.map((t, i) => `<option value="${i}"${i === v.di ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></div>` : ''}
+  <p class="hint">Traced ${nF} foul and ${nS} surface run${nS === 1 ? '' : 's'}${v.rects.length ? ` and ${v.rects.length} chamber${v.rects.length > 1 ? 's' : ''}` : ''}. Scale from ${esc(v.scaleFrom)}.</p>
+  <div class="step ${v.placed ? 'done' : 'todo'}"><strong>${v.placed ? '✓ Lined up. ' + how : 'Line it up: the runs are not used until you do'}</strong>
+  ${S.plan ? `<p class="hint">Best: match it to your house plan by clicking two features on each drawing.</p><button type="button" data-sv="match">Match 2 points to the house plan</button>` : ''}
+  <p class="hint">${S.plan ? 'Or place' : 'Place'} it directly: click the two ends of the wall the base is against on the CCTV drawing, left end first as seen from the garden.</p>
+  <div class="two"><div><label for="svOff">Base left edge from that wall's left end (mm)</label><input id="svOff" type="number" step="50" value="${+v.off || 0}"></div><div style="align-self:end"><button type="button" data-sv="wall" style="width:100%">Pick the wall ends</button></div></div>
+  <button type="button" data-sv="cal">Set scale from 2 points</button>
+  </div>
   ${aiBlock(v)}
-  <p class="hint">Traced ${nF} foul and ${nS} surface run${nS === 1 ? '' : 's'}${v.rects.length ? ` and ${v.rects.length} chamber${v.rects.length > 1 ? 's' : ''}` : ''}. Scale estimated from ${esc(v.scaleFrom)}: line the drawing up with the base and check the scale.</p>
   <label class="chk"><input type="checkbox" id="svOn"${v.on ? ' checked' : ''}>Use surveyed runs in the design</label>
-  <label class="chk"><input type="checkbox" id="svShow"${v.show ? ' checked' : ''}>Show survey drawing under the plan</label>
+  <label class="chk"><input type="checkbox" id="svShow"${v.show ? ' checked' : ''}>Show the CCTV drawing</label>
   <label class="chk"><input type="checkbox" id="svNear"${v.near ? ' checked' : ''}>Ignore runs more than 5 m from the base</label>
   <div><label for="svOp">Drawing strength</label><input type="range" id="svOp" min=".1" max="1" step=".05" value="${v.op}" style="min-height:32px"></div>
+  <details><summary>Fine-tune position by numbers</summary>
   <div class="three"><div><label for="svX">Centre X</label><input type="number" id="svX" step="50" value="${Math.round(v.tx)}"></div><div><label for="svY">Centre Y</label><input type="number" id="svY" step="50" value="${Math.round(v.ty)}"></div><div><label for="svRot">Rotate (°)</label><input type="number" id="svRot" step="0.5" value="${+v.rot.toFixed(1)}"></div></div>
-  <div class="row"><button type="button" data-sv="rl">Rotate −90°</button><button type="button" data-sv="rr">Rotate +90°</button><button type="button" data-sv="ctr">Centre on base</button></div>
-  <div class="two"><div><label for="svW">Drawing width (m)</label><input type="number" id="svW" step="0.1" value="${(v.iw * v.sc / 1000).toFixed(2)}"></div><div style="align-self:end"><button type="button" data-sv="cal" style="width:100%">Set scale from 2 points</button></div></div>
-  <div id="svCal" hidden><p class="hint" id="svCalMsg"></p><div class="two"><div><label for="svCalD">Real distance (mm)</label><input type="number" id="svCalD" step="10"></div><div><label for="svCalS">Or a surveyed section</label><select id="svCalS"><option value="">Choose…</option>${v.sections.filter(s => s.len).map(s => `<option value="${Math.round(s.len * 1000)}">${esc(s.up)} → ${esc(s.dn)}: ${s.len} m</option>`).join('')}</select></div></div><div class="row"><button type="button" data-sv="calok">Apply scale</button><button type="button" data-sv="calx">Cancel</button></div></div>
+  <div class="row"><button type="button" data-sv="rl">Rotate −90°</button><button type="button" data-sv="rr">Rotate +90°</button></div>
+  <div><label for="svW">Drawing width (m)</label><input type="number" id="svW" step="0.1" value="${(v.iw * v.sc / 1000).toFixed(2)}"></div>
+  </details>
   ${cfgRow('foul')}${cfgRow('surface')}
   ${v.sections.length ? `<details><summary>${v.sections.length} surveyed sections</summary><div class="scroll"><table style="font-size:13px"><tr><th>From → to</th><th>Use</th><th>Ø</th><th>Length</th><th>Depths</th></tr>${v.sections.map(s => `<tr><td>${esc(s.up)} → ${esc(s.dn)}</td><td>${esc(s.use || '–')}</td><td>${s.dia || '–'}</td><td>${s.len ?? '–'} m</td><td>${[s.dUp, s.dDn].filter(x => x).map(x => x.toFixed(2)).join(' / ') || '–'}</td></tr>`).join('')}</table></div></details>` : ''}
   </div>`;
@@ -847,7 +987,7 @@ async function aiImages() {
   const mk = annotate => {
     const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
     x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
-    x.drawImage(img, b.x0, b.y0, w0, h0, 0, 0, W, H);
+    x.drawImage(img, b.x0 - (v.ix0 || 0), b.y0 - (v.iy0 || 0), w0, h0, 0, 0, W, H);
     x.strokeStyle = 'rgba(0,150,60,.35)'; x.lineWidth = 1; x.fillStyle = 'rgba(0,120,50,.9)'; x.font = '11px sans-serif';
     for (let g = 0; g <= Math.max(W, H); g += 100) {
       if (g <= W) { x.beginPath(); x.moveTo(g, 0); x.lineTo(g, H); x.stroke(); x.fillText(String(g), g + 2, 11); }
@@ -962,7 +1102,7 @@ function aiApply(out, I, model) {
   const hp = P(out.house_point);
   const ppm = num(out.scale && out.scale.px_per_m);
   v.segs = segs; v.rects = rects;
-  v.ai = {walls, hp, model: SAMPLE ? 'Claude (your account)' : model, warnings: (out.warnings || []).map(String).slice(0, 8), summary: String(out.summary || '').slice(0, 600), method: String(out.scale && out.scale.method || '').slice(0, 300), wall: walls.findIndex(w => /rear/i.test(w.name)), offset: v.ai ? v.ai.offset : 0};
+  v.ai = {walls, hp, model: SAMPLE ? 'Claude (your account)' : model, warnings: (out.warnings || []).map(String).slice(0, 8), summary: String(out.summary || '').slice(0, 600), method: String(out.scale && out.scale.method || '').slice(0, 300), wall: walls.findIndex(w => /rear/i.test(w.name))};
   if (v.ai.wall < 0) v.ai.wall = walls.length ? 0 : -1;
   if (ppm) { v.sc = 1000 * k / ppm; v.scaleFrom = 'Claude\'s reading of the surveyed lengths'; } // ppm is per AI-image px; canvas px = AI px / k
   aiPlace();
@@ -973,14 +1113,10 @@ function aiApply(out, I, model) {
 function aiPlace() {
   const v = S.survey, ai = v && v.ai; if (!ai || ai.wall < 0 || !ai.walls[ai.wall]) return;
   let {a, b} = ai.walls[ai.wall];
-  let ux = b[0] - a[0], uy = b[1] - a[1]; const L = Math.hypot(ux, uy); ux /= L; uy /= L;
-  // garden side must be (-uy, ux); if the house point is on that side, the ends were named the other way round
+  const ux = b[0] - a[0], uy = b[1] - a[1];
   const o = ai.walls[ai.wall].out, side = o ? ((o[0] - a[0]) * -uy + (o[1] - a[1]) * ux) : ai.hp ? -((ai.hp[0] - a[0]) * -uy + (ai.hp[1] - a[1]) * ux) : 1;
-  if (side < 0) { [a, b] = [b, a]; ux = -ux; uy = -uy; }
-  v.rot = -Math.atan2(uy, ux) * 180 / Math.PI;
-  const r = v.rot * Math.PI / 180, dx = (a[0] - v.cx) * v.sc, dy = (a[1] - v.cy) * v.sc;
-  v.tx = -(+ai.offset || 0) - (dx * Math.cos(r) - dy * Math.sin(r));
-  v.ty = 0 - (dx * Math.sin(r) + dy * Math.cos(r));
+  if (side < 0) [a, b] = [b, a];
+  v.wall = [a, b]; v.matched = false; v.match = null; placeOnWall(v);
 }
 
 // ---------- pad status against drainage ----------
@@ -1340,6 +1476,7 @@ function renderTW(o) {
       add(dist <= 1000 ? 'Action' : 'OK', dist <= 1000 ? `${nm} within 1 m of the base: build-over agreement needed for a public lateral drain.` : `${nm} ${f0(dist)} mm from the base, more than 1 m: no build-over agreement needed.`);
     } else add('OK', `${nm}: private, so no Thames Water agreement, but Building Control will check the pad clearances and depths under Part H.`);
   }
+  if (S.survey && S.survey.on && !S.survey.placed) add('Action', 'The CCTV drawing is not lined up with the base yet, so its drains are not in the design. Use the steps in the survey panel.');
   if (DR.some(d => d.survey)) add('Action', `Drain positions from the CCTV survey drawing are estimates (${esc(S.survey.name)}). Confirm the routes on site, for example with a cable avoidance tool or trial holes, before setting out.`);
   CH.forEach((c, i) => {
     const inside = c.x > -c.size / 2 && c.x < span + c.size / 2 && c.y > -c.size / 2 && c.y < Math.max(L, Rr) + c.size / 2;
@@ -1449,6 +1586,7 @@ function renderPlan(o) {
   DR.forEach(d => pts.push([d.x1, d.y1], [d.x2, d.y2]));
   CH.forEach(c => pts.push([c.x - c.size / 2, c.y - c.size / 2], [c.x + c.size / 2, c.y + c.size / 2]));
   if (bL !== null) pts.push([-bL, 0]); if (bR !== null) pts.push([span + bR, 0]); if (bF !== null) pts.push([0, P + bF]);
+  if (PICK || S.fitAll) for (const v of [S.plan, S.survey]) if (v && v.show) { const bx = layerBox(v); if (PICK || v.placed) pts.push(...bx); }
   for (const [x, y] of pts) { x0 = Math.min(x0, x - 300); x1 = Math.max(x1, x + 300); y1 = Math.max(y1, y + 300); y0 = Math.min(y0, y - 300); }
   const ts = clamp(Math.max(x1 - x0, y1 - y0) / 50, 90, 260);
   // where drains cross the frame lines (dimensioned on their own blue tier)
@@ -1499,13 +1637,14 @@ function renderPlan(o) {
   };
   // house wall
   const hw = 300;
-  g.push(`<rect x="${x0}" y="${-hw}" width="${x1 - x0}" height="${hw}" fill="url(#hatch)" stroke="#10223a" stroke-width="${lw * 1.5}"/>`);
-  PL.block(x0, -hw, x1, 0);
-  PL.add({text: 'HOUSE WALL', w: 600, pri: 0, cands: [{x: (x0 + x1) / 2, y: -hw - ts * .45, a: 'middle'}, {x: x0 + ts, y: -hw - ts * .45}]});
+  const hx0 = S.plan && S.plan.placed ? -300 : x0, hx1 = S.plan && S.plan.placed ? span + 300 : x1;
+  g.push(`<rect x="${hx0}" y="${-hw}" width="${hx1 - hx0}" height="${hw}" fill="url(#hatch)" fill-opacity=".8" stroke="#10223a" stroke-width="${lw * 1.5}"/>`);
+  PL.block(hx0, -hw, hx1, 0);
+  PL.add({text: 'HOUSE WALL', w: 600, pri: 0, cands: [{x: (hx0 + hx1) / 2, y: -hw - ts * .45, a: 'middle'}, {x: hx0 + ts, y: -hw - ts * .45}]});
   // survey drawing underlay
-  if (S.survey && S.survey.show && S.survey.img) {
-    const v = S.survey, a = v.rot * Math.PI / 180, c = Math.cos(a) * v.sc, sn = Math.sin(a) * v.sc;
-    g.push(`<image data-skip="1" href="${v.img}" x="0" y="0" width="${v.iw}" height="${v.ih}" preserveAspectRatio="none" opacity="${v.op}" transform="matrix(${c} ${sn} ${-sn} ${c} ${v.tx - c * v.cx + sn * v.cy} ${v.ty - sn * v.cx - c * v.cy})"/>`);
+  for (const v of [S.plan, S.survey]) if (v && v.show && v.img) {
+    const a = v.rot * Math.PI / 180, c = Math.cos(a) * v.sc, sn = Math.sin(a) * v.sc;
+    g.push(`<image data-skip="1" href="${v.img}" x="${v.ix0 || 0}" y="${v.iy0 || 0}" width="${v.imw || v.iw}" height="${v.imh || v.ih}" preserveAspectRatio="none" opacity="${v.op}" style="mix-blend-mode:multiply" transform="matrix(${c} ${sn} ${-sn} ${c} ${v.tx - c * v.cx + sn * v.cy} ${v.ty - sn * v.cx - c * v.cy})"/>`);
   }
   // drainage zones
   DR.forEach(d => {
@@ -1724,9 +1863,9 @@ function renderPlan(o) {
   PL.add({text: tb, w: 600, k: .78, pri: 0, cands: [{x: VB[0] + ts, y: VB[1] + VB[3] - ts * .9}]});
   const placed = PL.run(ts);
   g.push(placed.svg);
-  // the house wall Claude found, where the base is placed against it
-  if (S.survey && S.survey.ai && S.survey.ai.wall >= 0 && S.survey.ai.walls[S.survey.ai.wall] && S.survey.show) {
-    const w = S.survey.ai.walls[S.survey.ai.wall], [ax, ay] = svT(w.a[0], w.a[1]), [bx, by] = svT(w.b[0], w.b[1]);
+  // the wall each drawing was placed against
+  for (const v of [S.plan, S.survey]) if (v && v.wall && v.placed && v.show && !(v === S.survey && v.matched)) {
+    const [ax, ay] = LT(v, v.wall[0][0], v.wall[0][1]), [bx, by] = LT(v, v.wall[1][0], v.wall[1][1]);
     g.push(`<line data-skip="1" x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" stroke="#2f9e44" stroke-width="${lw * 3}" stroke-dasharray="${ts * .5} ${ts * .3}" opacity=".9"/>`);
   }
   // survey move / rotate handles and calibration points
@@ -1736,7 +1875,7 @@ function renderPlan(o) {
     g.push(`<g data-h="svm" data-skip="1" style="cursor:move"><circle cx="${v.tx}" cy="${v.ty}" r="${ts * .8}" fill="${VC}" stroke="#fff" stroke-width="${lw * 2}"/><path d="M${v.tx - ts * .45} ${v.ty}h${ts * .9}M${v.tx} ${v.ty - ts * .45}v${ts * .9}" stroke="#fff" stroke-width="${lw * 1.6}"/></g>`);
     g.push(`<circle data-h="svr" data-skip="1" cx="${hx}" cy="${hy}" r="${ts * .6}" fill="#fff" stroke="${VC}" stroke-width="${lw * 2.4}" style="cursor:grab"/>`);
   }
-  if (CAL) CAL.pts.forEach(([x, y], i) => g.push(`<g data-skip="1"><path d="M${x - ts * .6} ${y - ts * .6}L${x + ts * .6} ${y + ts * .6}M${x - ts * .6} ${y + ts * .6}L${x + ts * .6} ${y - ts * .6}" stroke="#9c36b5" stroke-width="${lw * 2.4}"/><text x="${x + ts * .7}" y="${y - ts * .5}" font-size="${ts}" fill="#9c36b5" font-weight="600">${i + 1}</text></g>`));
+  if (PICK) PICK.pts.forEach(([x, y], i) => g.push(`<g data-skip="1"><path d="M${x - ts * .6} ${y - ts * .6}L${x + ts * .6} ${y + ts * .6}M${x - ts * .6} ${y + ts * .6}L${x + ts * .6} ${y - ts * .6}" stroke="#9c36b5" stroke-width="${lw * 2.4}"/><text x="${x + ts * .7}" y="${y - ts * .5}" font-size="${ts}" fill="#9c36b5" font-weight="600">${i + 1}</text></g>`));
   // drag handles for drains and chambers
   S.drains.forEach((d, i) => { for (const e of [1, 2]) g.push(`<circle data-h="d${i}-${e}" cx="${d['x' + e]}" cy="${d['y' + e]}" r="${ts * .7}" fill="${BLUE}" stroke="#fff" stroke-width="${lw * 2}" style="cursor:grab"/>`); });
   S.chambers.forEach((c, i) => g.push(`<circle data-h="c${i}" cx="${c.x}" cy="${c.y}" r="${ts * .6}" fill="${BLUE}" stroke="#fff" stroke-width="${lw * 2}" style="cursor:grab"/>`));
@@ -1884,7 +2023,8 @@ async function exportDxf() {
 // ---------- events ----------
 $('form').addEventListener('input', e => {
   if (e.target.id === 'svFile') { const f = e.target.files && e.target.files[0]; if (f) loadSurvey(f); e.target.value = ''; return; }
-  if (e.target.closest('#svPanel')) { svInput(e.target); return; }
+  if (e.target.id === 'plFile') { const f = e.target.files && e.target.files[0]; if (f) loadPlan(f); e.target.value = ''; return; }
+  if (e.target.closest('#svPanel') || e.target.closest('#plPanel')) { svInput(e.target); return; }
   const it = e.target.closest('.item');
   if (it && e.target.dataset.f) {
     const arr = it.dataset.d !== undefined ? S.drains : S.chambers, idx = +(it.dataset.d ?? it.dataset.c), f = e.target.dataset.f;
@@ -1895,7 +2035,8 @@ $('form').addEventListener('input', e => {
 $('form').addEventListener('submit', e => e.preventDefault());
 $('form').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
-  if (b.id === 'svDel') { S.survey = null; SV = null; CAL = null; drawSurvey(); run(); return; }
+  if (b.id === 'svDel') { S.survey = null; SV = null; PICK = null; showPick(); drawSurvey(); run(); return; }
+  if (b.dataset.pl) { plButton(b.dataset.pl); return; }
   if (b.dataset.sv) { svButton(b.dataset.sv); return; }
   if (b.dataset.p !== undefined) { S = structuredClone(PRESETS[+b.dataset.p][1]); S.ov = {}; toForm(); run(); }
   if (b.dataset.del) { const k = b.dataset.del; (k[0] === 'd' ? S.drains : S.chambers).splice(+k.slice(1), 1); drawItems(); run(); }
@@ -1903,17 +2044,18 @@ $('form').addEventListener('click', e => {
   if (b.id === 'addCh') { S.chambers.push({type: 'private', x: Math.round(+S.span / 2), y: +S.left + 1000, size: 450, depth: 600}); drawItems(); run(); }
 });
 function svInput(t) {
+  if (t.closest('#plPanel')) { plInput(t); return; }
   const v = S.survey; if (!v) return;
   if (t.id === 'svPage') { useDrawing(+t.value); return; }
   if (t.id === 'aiKey') { if (t.value.trim()) { setKey(t.value.trim()); t.value = ''; drawSurvey(); } return; }
   if (t.id === 'aiModel') return;
-  if (t.id === 'aiWall' || t.id === 'aiOff') { v.ai[t.id === 'aiWall' ? 'wall' : 'offset'] = +t.value || 0; aiPlace(); drawSurvey(); run(); return; }
+  if (t.id === 'aiWall') { v.ai.wall = +t.value || 0; aiPlace(); drawSurvey(); run(); return; }
+  if (t.id === 'svOff') { v.off = +t.value || 0; if (v.wall && !v.matched) placeOnWall(v); run(); return; }
   if (t.dataset.cfg) { const [u, f] = t.dataset.cfg.split('.'); v.cfg[u][f] = t.type === 'number' ? (+t.value || 0) : t.value; }
   else if (t.id === 'svOn') v.on = t.checked; else if (t.id === 'svShow') v.show = t.checked; else if (t.id === 'svNear') v.near = t.checked;
   else if (t.id === 'svOp') v.op = +t.value;
-  else if (t.id === 'svX') v.tx = +t.value || 0; else if (t.id === 'svY') v.ty = +t.value || 0; else if (t.id === 'svRot') v.rot = +t.value || 0;
+  else if (t.id === 'svX') { v.tx = +t.value || 0; v.placed = true; } else if (t.id === 'svY') { v.ty = +t.value || 0; v.placed = true; } else if (t.id === 'svRot') { v.rot = +t.value || 0; v.placed = true; }
   else if (t.id === 'svW') { const w = +t.value; if (w > 0.5) v.sc = w * 1000 / v.iw; }
-  else if (t.id === 'svCalS') { if (t.value) $('svCalD').value = t.value; return; }
   else return;
   run();
 }
@@ -1921,24 +2063,30 @@ function svButton(k) {
   const v = S.survey; if (!v) return;
   if (k === 'ai') { aiRead(); return; }
   if (k === 'aikx') { setKey(''); drawSurvey(); return; }
-  if (k === 'rl' || k === 'rr') v.rot = ((v.rot + (k === 'rr' ? 90 : -90) + 540) % 360) - 180;
-  if (k === 'ctr') { v.tx = +S.span / 2; v.ty = Math.max(+S.left, +S.right) / 2; }
-  if (k === 'cal') { CAL = {pts: []}; $('svCal').hidden = false; $('svCalMsg').textContent = 'Click two points on the survey drawing whose real distance you know, such as the two ends of a surveyed section.'; run(); return; }
-  if (k === 'calx') { CAL = null; $('svCal').hidden = true; run(); return; }
-  if (k === 'calok') {
-    const d = +$('svCalD').value;
-    if (!CAL || CAL.pts.length < 2 || !(d > 0)) { $('svCalMsg').textContent = 'Click two points on the plan, then enter the real distance between them.'; return; }
-    const [a, b] = CAL.pts, cur = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    if (cur < 1) return;
-    const pa = svInv(a[0], a[1]); v.sc *= d / cur; const na = svT(pa[0], pa[1]); v.tx += a[0] - na[0]; v.ty += a[1] - na[1];
-    v.scaleFrom = 'two points you picked'; CAL = null;
-  }
+  if (k === 'wall') { v.matched = false; v.match = null; startPick('wall', 'survey'); return; }
+  if (k === 'match') { startPick('match', 'survey'); return; }
+  if (k === 'cal') { startPick('cal', 'survey'); return; }
+  if (k === 'rl' || k === 'rr') { v.rot = ((v.rot + (k === 'rr' ? 90 : -90) + 540) % 360) - 180; v.placed = true; }
   drawSurvey(); run();
+}
+function plInput(t) {
+  const v = S.plan; if (!v) return;
+  if (t.id === 'plPage') { usePlanPage(+t.value); return; }
+  if (t.id === 'plScale') { const d = +t.value; if (d > 0 && v.mmPerPxAt1) { v.scale = String(d); v.sc = v.mmPerPxAt1 * d; v.scaleFrom = `1:${d}`; if (v.wall && v.placed) placeOnWall(v); refitSurvey(); } }
+  else if (t.id === 'plOff') { v.off = +t.value || 0; if (v.wall) placeOnWall(v); refitSurvey(); }
+  else if (t.id === 'plShow') v.show = t.checked; else if (t.id === 'plOp') v.op = +t.value;
+  else return;
+  run();
+}
+function plButton(k) {
+  if (k === 'del') { S.plan = null; PLDOC = null; if (S.survey) S.survey.match = null; drawPlan(); drawSurvey(); run(); return; }
+  if (k === 'wall') { startPick('wall', 'plan'); return; }
+  if (k === 'cal') { startPick('cal', 'plan'); return; }
 }
 const svg = $('plan');
 const toMM = ev => { const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY; const p = pt.matrixTransform(svg.getScreenCTM().inverse()); return [Math.round(p.x / 10) * 10, Math.round(p.y / 10) * 10]; };
 svg.addEventListener('pointerdown', ev => {
-  if (CAL && CAL.pts.length < 2) { const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY; const q = pt.matrixTransform(svg.getScreenCTM().inverse()); CAL.pts.push([q.x, q.y]); if (CAL.pts.length === 2) $('svCalMsg').textContent = `Points ${f0(Math.hypot(CAL.pts[1][0] - CAL.pts[0][0], CAL.pts[1][1] - CAL.pts[0][1]))} mm apart at the current scale. Enter the real distance:`; run(); ev.preventDefault(); return; }
+  if (PICK) { const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY; const q = pt.matrixTransform(svg.getScreenCTM().inverse()); pickClick([q.x, q.y]); ev.preventDefault(); return; }
   const h = ev.target.closest('[data-h],[data-pad]'); if (!h) return;
   if (h.dataset.h === 'svm') { const [x, y] = toMM(ev); DRAGOFF = [S.survey.tx - x, S.survey.ty - y]; }
   dragging = h.dataset.h || 'p:' + h.dataset.pad; svg.setPointerCapture(ev.pointerId); ev.preventDefault();
@@ -1970,8 +2118,8 @@ svg.addEventListener('pointermove', ev => {
     }
     DRAGINFO = {mid, targets, hint, i};
     if (t !== free[i]) { free[i] = t; S.ov = S.ov || {}; S.ov[mid] = {sig: m.sig, ts: free, auto: m.auto}; }
-  } else if (dragging === 'svm') { S.survey.tx = x + DRAGOFF[0]; S.survey.ty = y + DRAGOFF[1]; }
-  else if (dragging === 'svr') { let a = Math.atan2(y - S.survey.ty, x - S.survey.tx) * 180 / Math.PI; const r90 = Math.round(a / 90) * 90; if (Math.abs(a - r90) < 3) a = r90; S.survey.rot = Math.round(a * 2) / 2; }
+  } else if (dragging === 'svm') { S.survey.tx = x + DRAGOFF[0]; S.survey.ty = y + DRAGOFF[1]; S.survey.placed = true; S.survey.matched = false; S.survey.match = null; }
+  else if (dragging === 'svr') { let a = Math.atan2(y - S.survey.ty, x - S.survey.tx) * 180 / Math.PI; const r90 = Math.round(a / 90) * 90; if (Math.abs(a - r90) < 3) a = r90; S.survey.rot = Math.round(a * 2) / 2; S.survey.placed = true; S.survey.matched = false; S.survey.match = null; }
   else if (dragging[0] === 'd') { const [i, e] = dragging.slice(1).split('-'); S.drains[+i]['x' + e] = x; S.drains[+i]['y' + e] = y; }
   else { S.chambers[+dragging.slice(1)].x = x; S.chambers[+dragging.slice(1)].y = y; }
   if (!raf) raf = requestAnimationFrame(() => { raf = 0; run(); });
@@ -1981,9 +2129,14 @@ svg.addEventListener('pointerup', endDrag); svg.addEventListener('pointercancel'
 
 const say = t => { $('copied').textContent = t; setTimeout(() => $('copied').textContent = '', 2500); };
 $('resetPads').addEventListener('click', () => { S.ov = {}; run(); });
+$('pickX').addEventListener('click', () => { PICK = null; showPick(); run(); });
+$('pickBar').addEventListener('click', e => { if (e.target.id === 'pickOk') applyCal(); });
+$('pickBar').addEventListener('change', e => { if (e.target.id === 'pickS' && e.target.value) $('pickD').value = e.target.value; });
+$('fitAll').addEventListener('change', e => { S.fitAll = e.target.checked; run(); });
 $('dxfBtn').addEventListener('click', exportDxf);
 window.__dxf = buildDxf;
 window.__ai = {aiImages, aiApply, aiPrompt};
+window.__t = {LT, S: () => S};
 $('copySvg').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${svg.getAttribute('viewBox')}">${svg.innerHTML}</svg>`); say('Plan copied as SVG'); } catch (e) { say('Copy was blocked'); }
 });
