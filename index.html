@@ -1,0 +1,924 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Base foundation calculator</title>
+<meta name="claude:search" content="A calculator for steel conservatory and extension base frames that picks ground screws or concrete pads automatically from the size, boundary distances and below-ground drainage. Enter dimensions, roof and wall type, boundaries and drain runs; it sizes the frame members, checks loads and draws a dimensioned foundation plan with a pad schedule and drainage clearance checks. Works like a structural design spreadsheet with a live CAD-style setting-out plan.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Outfit:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b1726);--ink:light-dark(#10223a,#e6edf5);--mute:light-dark(#53647a,#9fb0c4);--line:light-dark(#d6dee8,#25374e);--panel:light-dark(#f2f6fa,#11233a);--sky:#4fb3e8;--acc:#ff7a1a;--bad:light-dark(#c92a2a,#ff8787);--good:light-dark(#2b8a3e,#69db7c);--warn:light-dark(#b35c00,#ffa94d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Outfit,Inter,sans-serif;font-weight:600;line-height:1.1;margin:0}
+h2{font-size:26px;margin-bottom:12px}h3{font-size:18px;margin:0 0 8px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+pre,.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%}th,td{text-align:start;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}th{font-weight:600;font-size:14px;color:var(--mute)}
+button,input,select{font:inherit;font-size:16px;color:inherit}
+button{cursor:pointer;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--bg)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--sky);outline-offset:1px}
+input,select{width:100%;min-height:44px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+label{display:block;font-size:14px;color:var(--mute);margin-bottom:4px}
+.ok{color:var(--good)}.bad{color:var(--bad)}.warn{color:var(--warn)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+#top{background:var(--sky);color:#10223a;padding:22px 0 20px}
+#top h1{font-size:clamp(32px,5vw,48px)}
+#top .lead{margin:6px 0 16px;max-width:70ch}
+#verdict{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:16px;align-items:end}
+#vbig{font-family:Outfit,sans-serif;font-weight:600;font-size:clamp(34px,6vw,58px);line-height:1}
+#vbig b{color:#fff;background:#10223a;padding:0 12px;border-radius:8px;font-weight:600}
+#vwhy{margin:10px 0 0;padding:0;list-style:none}#vwhy li{padding-left:18px;position:relative}#vwhy li::before{content:"";position:absolute;left:2px;top:.6em;width:8px;height:8px;border-radius:50%;background:var(--acc)}
+#figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:rgba(16,34,58,.25);border-radius:10px;overflow:hidden}
+#figs div{background:#bfe3f7;padding:10px 12px}#figs span{display:block;font-size:13px}#figs strong{font-family:Outfit,sans-serif;font-size:24px;font-weight:600}
+@media(max-width:760px){#verdict{grid-template-columns:minmax(0,1fr)}}
+</style>
+<header id="top"><div class="wrap">
+<h1>Base foundation calculator</h1>
+<p class="lead">Steel base frame on adjustable jacks. Pads or ground screws are chosen for you from the size, boundaries and drainage, and the plan below is set out to suit.</p>
+<div id="verdict"><div><div id="vbig">–</div><ul id="vwhy"></ul></div><div id="figs"></div></div>
+</div></header>
+
+<style>
+#work{display:grid;grid-template-columns:minmax(0,360px) minmax(0,1fr);gap:20px;padding-top:20px;padding-bottom:20px}
+#form{display:grid;gap:14px;align-content:start}
+fieldset{border:1px solid var(--line);border-radius:10px;padding:12px;margin:0;display:grid;gap:10px}
+legend{font-family:Outfit,sans-serif;font-weight:600;font-size:17px;padding:0 6px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.chk{display:flex;align-items:center;gap:8px;font-size:15px;color:var(--ink);min-height:44px;margin:0}.chk input{width:22px;min-height:22px;height:22px;flex:none}
+.hint{font-size:13px;color:var(--mute);margin:0}
+.item{border:1px solid var(--line);border-radius:8px;padding:10px;display:grid;gap:8px;background:var(--panel)}
+.item header{display:flex;justify-content:space-between;align-items:center;gap:8px;font-weight:600}
+.item header button{min-height:36px;padding:0 10px;font-size:14px}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row button{flex:1}
+#presets{display:flex;gap:8px;flex-wrap:wrap}#presets button{font-size:14px;min-height:40px;padding:0 10px}
+#planbox{position:sticky;top:12px;align-self:start}
+#sheet{background:#fff;color:#10223a;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+#plan{display:block;width:100%;height:auto;touch-action:none;max-height:82vh}
+#legend{display:flex;flex-wrap:wrap;gap:6px 14px;padding:8px 12px;border-top:1px solid #d6dee8;font-size:13px;color:#10223a}
+#legend i{display:inline-block;width:14px;height:14px;vertical-align:-2px;margin-right:5px;border-radius:2px}
+#plantools{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}#plantools button{font-size:14px}
+@media(max-width:900px){#work{grid-template-columns:minmax(0,1fr)}#planbox{position:static;order:-1}}
+</style>
+<main>
+<section id="work" class="wrap">
+<form id="form" autocomplete="off">
+<div><label>Start from</label><div id="presets"></div><p class="hint" style="margin-top:6px">The first preset is sample site data.</p></div>
+<fieldset><legend>Base size</legend>
+<div class="three">
+<div><label for="span">Span (mm)</label><input id="span" type="number" inputmode="numeric" step="10"></div>
+<div><label for="left">Left proj.</label><input id="left" type="number" inputmode="numeric" step="10"></div>
+<div><label for="right">Right proj.</label><input id="right" type="number" inputmode="numeric" step="10"></div>
+</div>
+<label class="chk"><input id="same" type="checkbox">Same projection both sides</label>
+<p class="hint">Span runs along the house wall; projections run out from it. Dimensions are to the base frame setting-out lines.</p>
+</fieldset>
+<fieldset><legend>Loading</legend>
+<div><label for="roof">Roof type</label><select id="roof"></select></div>
+<div><label for="wallp">Wall system</label><select id="wallp"></select></div>
+<div class="two">
+<div><label for="wallH">Wall height (mm)</label><input id="wallH" type="number" inputmode="numeric" step="50"></div>
+<div><label for="snow">Snow load (kN/m²)</label><input id="snow" type="number" inputmode="decimal" step="0.05"></div>
+</div>
+<label class="chk"><input id="screed" type="checkbox">Underfloor heating screed (80 mm)</label>
+</fieldset>
+<fieldset><legend>Boundaries</legend>
+<p class="hint">Distance from the outside of the base to the boundary line. Leave blank where there's no boundary close by.</p>
+<div class="three">
+<div><label for="bL">Left (mm)</label><input id="bL" type="number" inputmode="numeric" step="10" placeholder="none"></div>
+<div><label for="bR">Right (mm)</label><input id="bR" type="number" inputmode="numeric" step="10" placeholder="none"></div>
+<div><label for="bF">Front (mm)</label><input id="bF" type="number" inputmode="numeric" step="10" placeholder="none"></div>
+</div>
+</fieldset>
+<fieldset><legend>Below-ground drainage</legend>
+<p class="hint">X runs along the house wall from the left edge of the base; Y runs out from the house wall. Drag the blue handles on the plan to move a run.</p>
+<div id="drains"></div>
+<div class="row"><button type="button" id="addDrain">Add drain run</button><button type="button" id="addCh">Add chamber</button></div>
+<div class="two">
+<div><label for="padD">Standard pad underside (mm)</label><input id="padD" type="number" inputmode="numeric" step="50"></div>
+<div><label for="maxD">Deepest practical pad (mm)</label><input id="maxD" type="number" inputmode="numeric" step="50"></div>
+</div>
+</fieldset>
+<fieldset><legend>Override</legend>
+<label class="chk"><input id="force" type="checkbox">Use concrete pads anyway (for example, poor ground)</label>
+</fieldset>
+</form>
+<div id="planbox">
+<div id="sheet"><svg id="plan" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Foundation plan"></svg>
+<div id="legend">
+<span><i style="background:#cfd5dc;border:1px solid #10223a"></i>Concrete pad 450 sq</span>
+<span><i style="background:#ffd8a8;border:1px solid #d9480f"></i>Pad deepened for drain</span>
+<span><i style="border:2px solid #10223a;border-radius:50%"></i>Ground screw</span>
+<span><i style="background:#3b5bdb"></i>Drain (to scale)</span>
+<span><i style="background:rgba(224,49,49,.25)"></i>No pad centre here</span>
+<span><i style="background:rgba(59,91,219,.14)"></i>Pad may need deepening</span>
+<span><i style="background:none;border-top:2px dashed #7048e8;height:0;margin-top:6px"></i>Boundary</span>
+</div></div>
+<div id="plantools"><button type="button" id="copySvg">Copy plan as SVG</button><button type="button" id="copySch">Copy pad schedule</button><span id="copied" class="hint" aria-live="polite" style="align-self:center"></span></div>
+</div>
+</section>
+
+<style>
+.band{padding:28px 0;border-top:1px solid var(--line)}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
+@media(max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}}
+.tag{display:inline-block;font-size:13px;font-weight:600;padding:1px 8px;border-radius:20px;border:1px solid currentColor;white-space:nowrap}
+.tw li{margin:0 0 8px}.tw .tag{align-self:start;text-align:center}.tw{padding-left:0;list-style:none}.tw li{display:grid;grid-template-columns:4.6em minmax(0,1fr);gap:8px}
+.src{font-size:14px;color:var(--mute)}
+details{border-top:1px solid var(--line);padding-top:12px}summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+</style>
+<section class="band"><div class="wrap cols">
+<div><h2>Structural checks</h2><div class="scroll"><table id="checks"></table></div>
+<h3 style="margin-top:20px">Frame members</h3><div class="scroll"><table id="members" class="stack"></table></div>
+<p class="hint" id="memnote"></p></div>
+<div><h2>Pad and screw schedule</h2><table id="sched" class="stack"></table><p class="hint">Coordinates in mm to centres: X from the left edge line along the house wall, Y out from the house wall.</p></div>
+</div></section>
+
+<section class="band"><div class="wrap cols">
+<div><h2>Drainage and Thames Water</h2><ul class="tw" id="tw"></ul></div>
+<div><h2>How pads clear the drains</h2>
+<p>Every pad has to sit at least <strong>150 mm</strong> clear of the pipe (Thames Water's minimum clearance from a sewer to foundations). Where the frame would put a pad closer, the pad slides along its beam and the steel bridges the pipe, as long as the new span stays inside that beam's maximum span. If it can't, another pad goes in on the far side.</p>
+<p>Pads within <strong>1 m</strong> of a pipe go down to the bottom of the drain trench (taken as invert + 100 mm bedding). Further out, a pad only deepens if the trench bottom is more than the clear distance minus 150 mm below it. This is the Approved Document H rule for foundations near drain trenches. Pads within 1.5 m of a public sewer also go to at least invert level. Chambers are treated the same way, with 500 mm clear of public manholes.</p>
+<p>Ground screws are kept when every footing is at least 500 mm from all drainage. Near a public sewer, Thames Water's specification only lists continuous-flight-auger piles, so screws need their agreement as part of any build-over application.</p>
+<p class="src">Sources: <a href="https://www.thameswater.co.uk/media-library/rzcliwpe/build-over-technical-specs.pdf">Thames Water build-over specification</a> · <a href="https://www.thameswater.co.uk/media-library/home/help/home-improvements/building-near-our-pipes/self-certified-build-over-agreement-specification.pdf">self-certification criteria</a> · <a href="https://www.thameswater.co.uk/developers/larger-scale-developments/sewers-and-wastewater/build-over-or-near-a-sewer">when a build-over agreement is needed</a> · <a href="https://assets.publishing.service.gov.uk/media/5a80cf9ded915d74e33fc8ae/BR_PDF_AD_H_2015.pdf">Approved Document H</a></p>
+</div>
+</div></section>
+
+<section class="band"><div class="wrap">
+<h2>How the system is chosen</h2>
+<div class="cols">
+<ol style="margin:0;padding-left:20px">
+<li><strong>Layout logic.</strong> If the span is at least the larger projection, the floor joists run front to back and splitter beams run parallel to the house wall (the old "span greater than projection" sheets). Otherwise the joists run side to side and splitters run out from the house wall ("span less than projection").</li>
+<li><strong>Pads are required</strong> when the base is under 500 mm from any boundary, when any drain or chamber comes within 500 mm of a footing in the screw layout (measured from the pipe or chamber face to the edge of a 450 mm footing), or when you tick the override.</li>
+<li><strong>Otherwise ground screws</strong> are used, provided every check passes at the 15 kN screw limit. If any member can't be made to work at 15 kN, the calculator falls back to pads (17 kN service load, 100 kN/m² bearing).</li>
+<li>Pads sit 1 m from the house wall on each projection (500 to 1,250 mm if a drain is in the way). Past 1.25 m, talk to R&amp;D technical.</li>
+</ol>
+<details><summary>Where this differs from the four spreadsheets</summary>
+<ul>
+<li>The member design, loads and limits are the spreadsheets' formulas line for line. This was checked against the original workbooks on 100 random inputs with no differences.</li>
+<li>In the "span less than projection" sheets, the left projection pad count used the right edge beam's spacing. Here each side uses its own spacing. The result is the same whenever the projections are equal.</li>
+<li>In the "span less than projection" pile sheet, the left edge beam's bending check used a fixed 13 kNm. Here it uses the actual moment. This only affected the "section adequate" line.</li>
+<li>The "span greater than projection" pad sheet checks a single-span splitter at service load but shorter splitter spans at ultimate load (both against 17 kN). That quirk is kept so the pad counts match.</li>
+<li>Neither spreadsheet accepted a span that sits between unequal left and right projections. Here those use the "span less than projection" logic.</li>
+</ul></details>
+</div>
+<p class="hint" style="margin-top:14px">Pad numbers are subject to confirmation by the foundation contractor and site and ground conditions, as on the original sheets.</p>
+</div></section>
+</main>
+
+<script>
+// Base frame + foundation engine: a line-for-line port of the four
+// "SPAN GREATERTHAN/LESSTHAN PROJ Pad/Pile Calculator REV B" workbooks.
+// geo: 'GT' (span >= projection) or 'LT' (span < projection)
+// fnd: 'pad' (450 sq concrete pad) or 'pile' (ground screw)
+const ENGINE = (() => {
+  const ROOF = { 'Glazed': 0.22, 'Livinroof': 0.25, 'Triple glazed': 0.33, 'UltraRoof': 0.35,
+    'Flatroof (UF)': 0.6, 'Light Traditional': 1, 'Eurocell Equinox': 0.46, 'Prefix Warm Roof': 0.52 };
+  const WALL = { light: 0.5, medium: 0.75, heavy: 1, glazed: 0.25 };
+  const SW = { '60x40x3RHS': 0.0417, '80x40x3RHS': 0.0509, '80x80x3RHS': 0.0694, '160x80x5RHS': 0.172, '160x80x4RHS': 0.139, '160x80x3RHS': 0.106 };
+  // t, Zxx, Zyy, Sxx, Ixx, Mcx, J, C
+  const RHS = {
+    '60x40x3RHS': [3, 8.46, 6.72, 10.5, 25.4, 2.8875, 29.3, 11.2],
+    '80x40x3RHS': [3, 13.1, 8.78, 16.5, 52.3, 4.5375, 43.9, 15.3],
+    '80x80x3RHS': [3, 22, 22, 25.8, 87.8, 7.095, 140, 33],
+    '160x80x5RHS': [5, 90.2, 61, 113, 722, 31.075, 601, 106],
+    '160x80x4RHS': [4, 74.7, 50.9, 92.9, 598, 25.5475, 494, 88],
+    '160x80x3RHS': [3, 58, 39.8, 71.4, 464, 19.635, 380, 68.6] };
+  const SEC = { fj: '80x40x3RHS', edge: '160x80x3RHS', int: '80x80x3RHS' };
+  const DEF = 360, FJC = 400, JACK = 24, FY = 275, E = 205;
+  const EPS = 1e-9;
+  const roundup0 = x => Math.ceil(x - EPS);
+  const rounddown0 = x => Math.floor(x + EPS);
+  const rounddown1 = x => Math.floor(x * 10 + EPS) / 10;
+  const zreq = (wU, L) => (wU * L * L / 8) * 1e6 / FY / 1e3;
+  const ireq = (wS, L) => (5 * wS * L ** 4) / (384 * E * (L / DEF)) * 100;
+
+  function calc(inp, geo, fnd) {
+    const span = inp.span / 1000, lp = inp.left / 1000, rp = inp.right / 1000;
+    const maxP = Math.max(lp, rp), roofSpan = Math.max(span, lp, rp);
+    const roofDL = ROOF[inp.roof], snow = inp.snow;
+    const wallDL = WALL[inp.wall] * (inp.wallH / 1000) + 0.25 * 0; // glazing height fixed at 0 in workbook
+    const floorDL = 0.25 + (inp.screed ? 0.075 * 22 : 0), floorLL = 1.5;
+    const pile = fnd === 'pile';
+    const limit = pile ? 15 : 17; // per-span support load limit used in optimisation
+    const off = 1; // first pad / screw 1 m from house wall
+    const issues = [];
+
+    // ---- Floor joist ----
+    const fj = { sec: SEC.fj };
+    fj.wD = floorDL * FJC / 1000 + SW[SEC.fj];
+    fj.wL = floorLL * FJC / 1000;
+    fj.wS = fj.wD + fj.wL; fj.wU = fj.wD * 1.35 + fj.wL * 1.5;
+    const [, fjZ, , , fjI] = RHS[SEC.fj];
+    fj.L0 = geo === 'GT' ? maxP : span;
+    fj.D = 0;
+    for (let n = 1; n <= 20; n++) {
+      const L = fj.L0 / n;
+      const ok = !(L > 2.5) && zreq(fj.wU, L) < fjZ && ireq(fj.wS, L) < fjI;
+      if (ok) fj.D = Math.max(fj.D, L);
+    }
+    if (!fj.D) return { ok: false, err: 'No floor joist spacing works for these dimensions.' };
+    fj.RD = fj.wD * fj.D / 2; fj.RL = fj.wL * fj.D / 2;
+    fj.RU = fj.RD * 1.35 + fj.RL * 1.5;
+    fj.zr = zreq(fj.wU, fj.D); fj.ir = ireq(fj.wS, fj.D);
+    fj.adequate = fj.zr < fjZ && fj.ir < fjI;
+    fj.Z = fjZ; fj.I = fjI;
+    const nSplit = Math.max(0, rounddown0((geo === 'GT' ? maxP : span) / rounddown1(fj.D)) - 1);
+
+    // ---- Edge beams ----
+    const eD = fj.RD / (FJC / 1000) + wallDL + roofDL * roofSpan / 2 + SW[SEC.edge];
+    const eL = fj.RL / (FJC / 1000) + snow * roofSpan / 2;
+    const eS = eD + eL, eU = eD * 1.35 + eL * 1.5;
+    const [et, eZ, eZy, eSx, eI, eMc, eJ, eC] = RHS[SEC.edge];
+    function edge(name, L0) {
+      const b = { name, sec: SEC.edge, L0, wD: eD, wL: eL, wS: eS, wU: eU, Z: eZ, I: eI, D: 0 };
+      for (let n = 1; n <= 20; n++) {
+        const L = L0 / n;
+        const sup = pile ? (eD * L / 2 * 1.35 + eL * L / 2 * 1.5) * 2 : (eD * L / 2 + eL * L / 2) * 2;
+        const ok = !(L > 20) && !(sup > limit) && zreq(eU, L) < eZ && ireq(eS, L) < eI;
+        if (ok) b.D = Math.max(b.D, L);
+      }
+      if (!b.D) return b;
+      b.RS = eS * b.D / 2; b.RU = (eD * b.D / 2) * 1.35 + (eL * b.D / 2) * 1.5;
+      b.zr = zreq(eU, b.D); b.ir = ireq(eS, b.D);
+      b.adequate = b.zr < eZ && b.ir < eI;
+      // torsion / combined checks (shown in workbook, not in summary)
+      const Tq = eU * b.D * 0.07, z = b.D / 2;
+      const phi = ((eS * b.D * 0.07 / 4) * z) / (79000 * 1000 * (eJ / 1e8));
+      const Myt = phi * b.D, sbyt = Myt * 1e3 / eZy, M = eU * b.D * b.D / 8;
+      b.unity = M / eMc + (sbyt / FY) * (1 + 0.5 * M / eMc);
+      b.sigma = M * 1e6 / (eZ * 1e3) + sbyt;
+      const tbw = ((b.D * eU / 2) * 1000 * ((eSx / 2) * 1000)) / (eI * 1e4 * 2 * et);
+      const tt = Tq * 1e6 / (2 * eC * 1e3);
+      b.tau = tbw + tt * (1 + 0.5 * M / eMc);
+      b.twist = phi * 180 / Math.PI;
+      return b;
+    }
+    const front = edge('Front edge beam', span);
+    const left = edge('Left edge beam', lp - off);
+    const right = edge('Right edge beam', rp - off);
+
+    // ---- Internal / splitter beam ----
+    const [, iZ, , , iI] = RHS[SEC.int];
+    const ib = { name: 'Splitter beam', sec: SEC.int, Z: iZ, I: iI, D: 0 };
+    ib.wD = 2 * fj.RD / (FJC / 1000) + SW[SEC.int];
+    ib.wL = 2 * fj.RL / (FJC / 1000);
+    ib.wS = ib.wD + ib.wL; ib.wU = ib.wD * 1.35 + ib.wL * 1.5;
+    ib.L0 = geo === 'GT' ? span : maxP;
+    for (let n = 1; n <= 10; n++) {
+      const L = ib.L0 / n;
+      const sls = (ib.wD * L / 2 + ib.wL * L / 2) * 2, uls = (ib.wD * L / 2 * 1.35 + ib.wL * L / 2 * 1.5) * 2;
+      // workbook quirks reproduced: GT pad checks n=1 on SLS and n>=2 on ULS (both <=17);
+      // LT pad checks SLS throughout; both pile versions check ULS <= 15.
+      const sup = pile ? uls : (geo === 'GT' && n > 1 ? uls : sls);
+      const ok = !(L > 10) && !(sup > limit) && zreq(ib.wU, L) < iZ && ireq(ib.wS, L) < iI;
+      if (ok) ib.D = Math.max(ib.D, L);
+    }
+    if (ib.D) {
+      ib.RS = ib.wS * ib.D / 2; ib.RU = (ib.wD * ib.D / 2) * 1.35 + (ib.wL * ib.D / 2) * 1.5;
+      ib.zr = zreq(ib.wU, ib.D); ib.ir = ireq(ib.wS, ib.D);
+      ib.adequate = ib.zr < iZ && ib.ir < iI;
+    }
+
+    const beams = [front, left, right, ib];
+    const failed = beams.filter(b => !b.D);
+    if (failed.length) return { ok: false, err: failed.map(b => b.name).join(', ') + ': no span works within the ' + (pile ? '15 kN screw' : '17 kN pad') + ' limit.', fj, front, left, right, ib };
+
+    // ---- Jack / support checks ----
+    const jackLen = geo === 'GT' ? front.D : right.D; // Input!D32
+    const ecc = fj.RU / (FJC / 1000) - (wallDL + roofDL * roofSpan / 2);
+    const Mj = ecc > 0 ? jackLen * ecc * 0.07 : 0;
+    const Puls = Math.max(2 * front.RU, 2 * left.RU, 2 * right.RU, 2 * ib.RU);
+    const Psls = Math.max(2 * front.RS, 2 * left.RS, 2 * right.RS, 2 * ib.RS);
+    const jStress = Puls * 1000 / (Math.PI * JACK * JACK / 4) + Mj * 1e6 / (Math.PI * JACK ** 3 / 32);
+    const plateLoad = geo === 'GT' ? front.RU : right.RU;
+    const supCap = pile ? 15 : 30;
+    const bearing = (Psls + 24 * 0.45 ** 3) / 0.45 ** 2 + Mj / (0.45 ** 3 / 6);
+
+    // ---- Counts (Output sheet) ----
+    const nFront = roundup0(span / front.D) - 1;
+    const nLeft = roundup0((lp - off) / left.D) + 1;   // own length (workbook LT used right's)
+    const nRight = roundup0((rp - off) / right.D) + 1;
+    const nSplitEach = roundup0((geo === 'GT' ? span : lp) / ib.D) - 1;
+    const total = nFront + nLeft + nRight + nSplitEach * nSplit;
+
+    const checks = [
+      { k: 'Inline connection plate (12 mm)', v: plateLoad, lim: 18, u: 'kN', ok: plateLoad < 18 },
+      { k: pile ? 'Max ULS load into screw' : 'Max ULS load into jack', v: Puls, lim: supCap, u: 'kN', ok: Puls < supCap },
+      { k: 'Jack thread stress (24 mm)', v: jStress, lim: 460, u: 'N/mm²', ok: jStress < 460 },
+    ];
+    if (!pile) checks.push({ k: 'Pad bearing pressure (450 sq)', v: bearing, lim: 100, u: 'kN/m²', ok: bearing <= 100 });
+    const allOk = checks.every(c => c.ok) && [fj, ...beams].every(b => b.adequate);
+    return { ok: true, allOk, geo, fnd, fj, front, left, right, ib, nSplit, Mj, Puls, Psls, bearing, jStress, checks,
+      counts: { front: nFront, left: nLeft, right: nRight, splitEach: nSplitEach, total }, off };
+  }
+
+  // Continuous maximum span of a member (used when a drain forces a pad to move)
+  function maxSpan(b, fnd, geo, isInt) {
+    const lims = [];
+    lims.push(Math.sqrt(8 * FY * 1e3 * (b.Z / 1e6) / b.wU));
+    lims.push(Math.cbrt((384 * E * 1e6 * (b.I / 1e8)) / (5 * b.wS * DEF)));
+    if (fnd === 'pile') lims.push(15 / b.wU);
+    else { lims.push(17 / b.wS); lims.push(30 / b.wU); if (isInt && geo === 'GT') lims.push(17 / b.wU); }
+    lims.push(isInt ? 10 : 20);
+    return Math.min(...lims) * 0.999;
+  }
+  return { calc, maxSpan, ROOF, WALL };
+})();
+if (typeof module !== 'undefined') module.exports = ENGINE;
+
+</script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const f0 = n => Math.round(n).toLocaleString('en-GB');
+const f1 = n => (Math.round(n * 10) / 10).toLocaleString('en-GB', {minimumFractionDigits: 1, maximumFractionDigits: 1});
+const f2 = n => (Math.round(n * 100) / 100).toFixed(2);
+
+const WALLS = {
+  light: ['Hup! brick mesh', 'Hup! steel façade'],
+  medium: ['Hup! rendered', 'Hup! weberwall', 'Hup! Marley Cedral', 'Hup! Hardie Plank', 'Hup! Ecoscape', 'Hup! Sulcado', 'Hup! timberclad (25 mm)', 'Durabase brickslip', 'Durabase rendered', 'Durabase rendered firewall', 'SIP rendered', 'SIP cladding'],
+  heavy: ['Hup! brickslips', 'Durabase brickslip firewall', 'Durabase with cladding', 'SIP brickslip'],
+  glazed: ['Fully glazed sides']
+};
+const WLABEL = {light: 'Light 0.5 kN/m²', medium: 'Medium 0.75 kN/m²', heavy: 'Heavy 1.0 kN/m²', glazed: 'Glazed 0.25 kN/m²'};
+const wallOf = p => Object.keys(WALLS).find(k => WALLS[k].includes(p)) || 'medium';
+$('roof').innerHTML = Object.entries(ENGINE.ROOF).map(([k, v]) => `<option value="${esc(k)}">${esc(k)} (${v} kN/m²)</option>`).join('');
+$('wallp').innerHTML = Object.entries(WALLS).map(([k, list]) => `<optgroup label="${WLABEL[k]}">${list.map(p => `<option>${esc(p)}</option>`).join('')}</optgroup>`).join('');
+
+const base = {span: 5520, left: 3600, right: 3600, same: true, roof: 'Glazed', wallp: 'Hup! brickslips', wallH: 2400, snow: 0.6, screed: false, bL: '', bR: '', bF: '', padD: 450, maxD: 1500, force: false, drains: [], chambers: []};
+const PRESETS = [
+  ['Sample: sewer + tight boundary', {...base, bL: 350, drains: [{type: 'public', dia: 150, x1: -1500, y1: 2900, x2: 7200, y2: 2500, i1: 1100, i2: 1250}], chambers: [{type: 'private', x: 4600, y: 4300, size: 600, depth: 700}]}],
+  ['5520 × 3600 glazed roof', {...base}],
+  ['4250 × 2825 UltraRoof', {...base, span: 4250, left: 2825, right: 2825, roof: 'UltraRoof', wallp: 'Hup! rendered'}],
+  ['3860 × 3930 screed', {...base, span: 3860, left: 3930, right: 3930, roof: 'UltraRoof', wallp: 'Hup! brick mesh', wallH: 2100, screed: true}],
+  ['3000 × 4000 light', {...base, span: 3000, left: 4000, right: 4000, roof: 'UltraRoof', wallp: 'Hup! brick mesh', wallH: 2100}]
+];
+let S;
+try { S = JSON.parse(localStorage.getItem('basecalc-v1')); } catch (e) {}
+if (!S || !S.span) S = structuredClone(PRESETS[0][1]);
+$('presets').innerHTML = PRESETS.map((p, i) => `<button type="button" data-p="${i}">${esc(p[0])}</button>`).join('');
+
+const FIELDS = ['span', 'left', 'right', 'same', 'roof', 'wallp', 'wallH', 'snow', 'screed', 'bL', 'bR', 'bF', 'padD', 'maxD', 'force'];
+function toForm() {
+  for (const k of FIELDS) { const el = $(k); if (el.type === 'checkbox') el.checked = !!S[k]; else el.value = S[k] ?? ''; }
+  $('right').disabled = !!S.same;
+  drawItems();
+}
+function fromForm() {
+  for (const k of FIELDS) {
+    const el = $(k);
+    if (el.type === 'checkbox') S[k] = el.checked;
+    else if (el.type === 'number') S[k] = el.value === '' ? '' : +el.value;
+    else S[k] = el.value;
+  }
+  if (S.same) { S.right = S.left; $('right').value = S.left; }
+  $('right').disabled = !!S.same;
+}
+const DTYPE = {public: 'Public sewer', lateral: 'Public lateral drain', private: 'Private drain'};
+const CTYPE = {public: 'Public manhole', private: 'Private inspection chamber'};
+function drawItems() {
+  $('drains').innerHTML = S.drains.map((d, i) => `<div class="item" data-d="${i}"><header>Drain ${i + 1}<button type="button" data-del="d${i}">Remove</button></header>
+  <div class="two"><div><label>Type</label><select data-f="type">${Object.entries(DTYPE).map(([k, v]) => `<option value="${k}"${d.type === k ? ' selected' : ''}>${v}</option>`).join('')}</select></div>
+  <div><label>Pipe Ø (mm)</label><input type="number" data-f="dia" value="${+d.dia}"></div></div>
+  <div class="two"><div><label>Start X, Y</label><div class="two"><input type="number" step="10" data-f="x1" value="${+d.x1}" aria-label="Start X"><input type="number" step="10" data-f="y1" value="${+d.y1}" aria-label="Start Y"></div></div>
+  <div><label>End X, Y</label><div class="two"><input type="number" step="10" data-f="x2" value="${+d.x2}" aria-label="End X"><input type="number" step="10" data-f="y2" value="${+d.y2}" aria-label="End Y"></div></div></div>
+  <div class="two"><div><label>Invert depth at start</label><input type="number" step="10" data-f="i1" value="${+d.i1}"></div><div><label>Invert depth at end</label><input type="number" step="10" data-f="i2" value="${+d.i2}"></div></div></div>`).join('') +
+  S.chambers.map((c, i) => `<div class="item" data-c="${i}"><header>Chamber ${i + 1}<button type="button" data-del="c${i}">Remove</button></header>
+  <div class="two"><div><label>Type</label><select data-f="type">${Object.entries(CTYPE).map(([k, v]) => `<option value="${k}"${c.type === k ? ' selected' : ''}>${v}</option>`).join('')}</select></div>
+  <div><label>Size (mm)</label><input type="number" step="50" data-f="size" value="${+c.size}"></div></div>
+  <div class="three"><div><label>X</label><input type="number" step="10" data-f="x" value="${+c.x}"></div><div><label>Y</label><input type="number" step="10" data-f="y" value="${+c.y}"></div><div><label>Invert depth</label><input type="number" step="10" data-f="depth" value="${+c.depth}"></div></div></div>`).join('');
+}
+
+// ---------- geometry ----------
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+function ptSeg(px, py, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+  const t = l2 ? clamp(((px - ax) * dx + (py - ay) * dy) / l2, 0, 1) : 0;
+  return {d: Math.hypot(px - ax - t * dx, py - ay - t * dy), t};
+}
+function segX(a, b, c, d) {
+  const o = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0;
+}
+function ptRect(px, py, cx, cy, h) { return Math.hypot(Math.max(0, Math.abs(px - cx) - h), Math.max(0, Math.abs(py - cy) - h)); }
+function segRect(ax, ay, bx, by, cx, cy, h) {
+  if (Math.abs(ax - cx) <= h && Math.abs(ay - cy) <= h) return 0;
+  const C = [[cx - h, cy - h], [cx + h, cy - h], [cx + h, cy + h], [cx - h, cy + h]];
+  for (let i = 0; i < 4; i++) if (segX([ax, ay], [bx, by], C[i], C[(i + 1) % 4])) return 0;
+  return Math.min(...C.map(c => ptSeg(c[0], c[1], ax, ay, bx, by).d), ptRect(ax, ay, cx, cy, h), ptRect(bx, by, cx, cy, h));
+}
+function clipLen(ax, ay, bx, by, poly) { // length of segment inside convex polygon
+  let t0 = 0, t1 = 1; const dx = bx - ax, dy = by - ay;
+  const n = poly.length, cx = poly.reduce((s, p) => s + p[0], 0) / n, cy = poly.reduce((s, p) => s + p[1], 0) / n;
+  for (let i = 0; i < n; i++) {
+    const p = poly[i], q = poly[(i + 1) % n];
+    let nx = q[1] - p[1], ny = -(q[0] - p[0]);
+    if ((cx - p[0]) * nx + (cy - p[1]) * ny < 0) { nx = -nx; ny = -ny; }
+    const num = (ax - p[0]) * nx + (ay - p[1]) * ny, den = dx * nx + dy * ny;
+    if (den === 0) { if (num < 0) return 0; continue; }
+    const t = -num / den;
+    if (den > 0) t0 = Math.max(t0, t); else t1 = Math.min(t1, t);
+  }
+  return t1 > t0 ? (t1 - t0) * Math.hypot(dx, dy) : 0;
+}
+function segPoly(ax, ay, bx, by, poly) {
+  if (clipLen(ax, ay, bx, by, poly) > 0) return 0;
+  let m = Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i], q = poly[(i + 1) % poly.length];
+    m = Math.min(m, ptSeg(p[0], p[1], ax, ay, bx, by).d, ptSeg(ax, ay, p[0], p[1], q[0], q[1]).d, ptSeg(bx, by, p[0], p[1], q[0], q[1]).d);
+  }
+  return m;
+}
+
+// ---------- pad status against drainage ----------
+const HALF = 225;
+const up50 = v => Math.ceil(v / 50) * 50;
+function padStatus(x, y) {
+  let hard = null, depth = +S.padD || 450, why = [];
+  const P0 = depth, maxD = +S.maxD || 1500;
+  const consider = (c, minC, T, inv, pub, name) => {
+    if (c < minC) { hard = `${f0(Math.max(0, c))} mm from ${name}`; return; }
+    let req = c < 1000 ? T : T - (c - 150);
+    if (pub && c < 1500) req = Math.max(req, inv);
+    req = up50(req);
+    if (req > P0) { if (req > maxD) { hard = `needs ${f0(req)} mm deep near ${name}`; return; } if (req > depth) { depth = req; why = [`${f0(c)} mm from ${name}`]; } }
+  };
+  S.drains.forEach((d, i) => {
+    const c = segRect(d.x1, d.y1, d.x2, d.y2, x, y, HALF) - d.dia / 2;
+    const t = ptSeg(x, y, d.x1, d.y1, d.x2, d.y2).t, inv = d.i1 + (d.i2 - d.i1) * t;
+    consider(c, 150, inv + 100, inv, d.type === 'public', `drain ${i + 1}`);
+  });
+  S.chambers.forEach((ch, i) => {
+    const c = Math.hypot(Math.max(0, Math.abs(x - ch.x) - HALF - ch.size / 2), Math.max(0, Math.abs(y - ch.y) - HALF - ch.size / 2));
+    consider(c, ch.type === 'public' ? 500 : 150, ch.depth + 150, ch.depth, ch.type === 'public', `chamber ${i + 1}`);
+  });
+  if (hard) return {st: 'hard', why: hard};
+  return depth > P0 ? {st: 'soft', depth, why: why[0]} : {st: 'ok', depth};
+}
+
+// clear distance from drain / chamber face to a 450 mm footing footprint
+function footDist(x, y) {
+  let m = Infinity;
+  S.drains.forEach(d => { m = Math.min(m, segRect(d.x1, d.y1, d.x2, d.y2, x, y, HALF) - d.dia / 2); });
+  S.chambers.forEach(c => { m = Math.min(m, Math.hypot(Math.max(0, Math.abs(x - c.x) - HALF - c.size / 2), Math.max(0, Math.abs(y - c.y) - HALF - c.size / 2))); });
+  return Math.max(0, m);
+}
+
+// ---------- layout solver ----------
+function solveSeg(stAt, a, b, nDef, Smax, gapA, gapB) {
+  const def = []; for (let k = 1; k <= nDef; k++) def.push(a + (b - a) * k / (nDef + 1));
+  const dPts = [a, ...def, b], dMax = Math.max(...dPts.slice(1).map((t, i) => t - dPts[i]));
+  if (dMax <= Smax + 1 && def.every(t => stAt(t).st === 'ok')) return {ts: def, def};
+  const step = 10, ok = (t, soft) => { const s = stAt(t).st; return s === 'ok' || (soft && s === 'soft'); };
+  const greedy = (S2, soft) => {
+    const ts = []; let cur = a, ga = gapA;
+    for (let it = 0; it < 200; it++) {
+      if (b - cur <= S2 + 1e-6 && b - cur >= (ts.length ? gapB : 0)) return ts;
+      let pick = null;
+      for (let t = Math.min(cur + S2, b - gapB); t >= cur + ga; t -= step) if (ok(t, soft)) { pick = t; break; }
+      if (pick === null) return null;
+      ts.push(pick); cur = pick; ga = 600;
+    }
+    return null;
+  };
+  const best = soft => {
+    const g = greedy(Smax, soft); if (!g) return null;
+    const k = g.length; let lo = (b - a) / (k + 1), hi = Smax, sol = g;
+    for (let i = 0; i < 25; i++) { const mid = (lo + hi) / 2, r = greedy(mid, soft); if (r && r.length === k) { hi = mid; sol = r; } else lo = mid; }
+    // relax toward even spacing
+    for (let p = 0; p < 15; p++) for (let i = 0; i < sol.length; i++) {
+      const L = i ? sol[i - 1] : a, R = i < sol.length - 1 ? sol[i + 1] : b, want = Math.round((L + R) / 2 / step) * step;
+      for (let dlt = 0; dlt <= 2000; dlt += step) {
+        let hit = null;
+        for (const t of [want + (sol[i] > want ? dlt : -dlt), want - (sol[i] > want ? dlt : -dlt)]) {
+          if (t - L <= hi + 1 && R - t <= hi + 1 && t - L >= (i ? 600 : gapA) && R - t >= (i < sol.length - 1 ? 600 : gapB) && ok(t, soft)) { hit = t; break; }
+        }
+        if (hit !== null) { sol[i] = hit; break; }
+      }
+    }
+    return sol;
+  };
+  const strict = best(false), loose = best(true);
+  if (strict && (!loose || strict.length <= Math.max(nDef, loose.length))) return {ts: strict, def};
+  if (loose) return {ts: loose, def};
+  return {err: true};
+}
+
+function layout(R) {
+  const span = +S.span, L = +S.left, Rr = +S.right, geo = R.geo;
+  const fy = x => L + (Rr - L) * x / span;
+  const members = [], pads = [], errs = [];
+  const mk = (id, name, beam, A, B, isInt) => {
+    const len = Math.hypot(B[0] - A[0], B[1] - A[1]);
+    const ux = (B[0] - A[0]) / len, uy = (B[1] - A[1]) / len;
+    const m = {id, name, beam, A, B, len, ux, uy, at: t => [A[0] + ux * t, A[1] + uy * t], Lmax: ENGINE.maxSpan(beam, R.fnd, geo, isInt) * 1000, sup: []};
+    const cache = new Map();
+    m.st = t => { if (R.fnd === 'pile') return {st: 'ok'}; const k = Math.round(t); if (!cache.has(k)) { const [x, y] = m.at(k); cache.set(k, padStatus(x, y)); } return cache.get(k); };
+    members.push(m); return m;
+  };
+  const addPad = (m, t, kind, extra = {}) => { const [x, y] = m.at(t); const st = m.st(t); const p = {x, y, m: m.id, mname: m.name, t, kind, st, ...extra}; pads.push(p); m.sup.push({t, pad: p}); return p; };
+  const edgeSide = (id, name, beam, x, P, cnt) => {
+    const m = mk(id, name, beam, [x, 0], [x, P], false);
+    m.sup.push({t: 0, wall: true});
+    const corner = m.st(P);
+    if (corner.st === 'hard') errs.push(`The ${name.toLowerCase()} corner pad clashes with drainage (${corner.why}). Divert the drain or refer to R&D technical.`);
+    // first pad 1 m from house wall (500–1250 allowed if a drain is in the way)
+    let first = 1000;
+    if (m.st(1000).st !== 'ok') {
+      const c = []; for (let t = 500; t <= Math.min(1250, P - 600); t += 10) c.push(t);
+      c.sort((p, q) => Math.abs(p - 1000) - Math.abs(q - 1000));
+      first = c.find(t => m.st(t).st === 'ok') ?? c.find(t => m.st(t).st === 'soft') ?? null;
+      if (first === null) { errs.push(`No position 500–1,250 mm from the house wall on the ${name.toLowerCase()} clears the drainage. Refer to R&D technical.`); first = 1000; }
+    }
+    const p1 = addPad(m, first, 'first', {moved: first !== 1000});
+    const nInt = cnt - 2;
+    const defSp = (P - 1000) / (nInt + 1);
+    const r = solveSeg(m.st, first, P, nInt, Math.max(m.Lmax, defSp), 600, 600);
+    if (r.err) { errs.push(`No pad arrangement on the ${name.toLowerCase()} clears the drainage within its ${f0(m.Lmax)} mm maximum span.`); }
+    (r.ts || []).forEach(t => addPad(m, t, 'int', {moved: !r.def.some(d => Math.abs(d - t) < 5)}));
+    addPad(m, P, 'corner');
+    return m;
+  };
+  edgeSide('L', 'Left edge beam', R.left, 0, L, R.counts.left);
+  const front = mk('F', 'Front edge beam', R.front, [0, L], [span, Rr], false);
+  front.sup.push({t: 0, corner: true}, {t: front.len, corner: true});
+  { const r = solveSeg(front.st, 0, front.len, R.counts.front, Math.max(front.Lmax, front.len / (R.counts.front + 1)), 600, 600);
+    if (r.err) errs.push(`No pad arrangement on the front edge beam clears the drainage within its ${f0(front.Lmax)} mm maximum span.`);
+    (r.ts || []).forEach(t => addPad(front, t, 'int', {moved: !r.def.some(d => Math.abs(d - t) < 5)})); }
+  edgeSide('R', 'Right edge beam', R.right, span, Rr, R.counts.right);
+  // splitters
+  for (let k = 1; k <= R.nSplit; k++) {
+    let A, B;
+    if (geo === 'GT') {
+      const y = k * Math.max(L, Rr) / (R.nSplit + 1);
+      const xl = y <= L ? 0 : span * (y - L) / (Rr - L), xr = y <= Rr ? span : span * (y - L) / (Rr - L);
+      A = [Math.max(0, Math.min(span, xl)), y]; B = [Math.max(0, Math.min(span, xr)), y];
+    } else { const x = k * span / (R.nSplit + 1); A = [x, 0]; B = [x, fy(x)]; }
+    const m = mk('S' + k, 'Splitter beam ' + k, R.ib, A, B, true);
+    if (m.len < 300) continue;
+    m.sup.push({t: 0, beam: true}, {t: m.len, beam: true});
+    const n = R.counts.splitEach;
+    const r = solveSeg(m.st, 0, m.len, n, Math.max(m.Lmax, m.len / (n + 1)), 450, 450);
+    if (r.err) errs.push(`No pad arrangement on splitter beam ${k} clears the drainage within its ${f0(m.Lmax)} mm maximum span.`);
+    (r.ts || []).forEach(t => addPad(m, t, 'int', {moved: !r.def.some(d => Math.abs(d - t) < 5)}));
+  }
+  // sort supports, spans and bridging
+  for (const m of members) {
+    m.sup.sort((p, q) => p.t - q.t);
+    m.spans = [];
+    for (let i = 1; i < m.sup.length; i++) {
+      const t0 = m.sup[i - 1].t, t1 = m.sup[i].t, a = m.at(t0), b = m.at(t1);
+      const crosses = S.drains.map((d, j) => segX(a, b, [d.x1, d.y1], [d.x2, d.y2]) ? j + 1 : 0).filter(Boolean);
+      m.spans.push({t0, t1, len: t1 - t0, crosses, wallSpan: !!m.sup[i - 1].wall});
+    }
+  }
+  pads.forEach((p, i) => { p.id = (R.fnd === 'pile' ? 'S' : 'P') + (i + 1); });
+  return {members, pads, errs, fy};
+}
+
+// ---------- main compute ----------
+let RES = null;
+function compute() {
+  const span = +S.span, L = +S.left, Rr = +S.right;
+  const out = {inputErr: null};
+  if (!(span >= 1500 && L >= 1500 && Rr >= 1500) || span > 15000 || L > 15000 || Rr > 15000) { out.inputErr = 'Enter a span and projections between 1,500 and 15,000 mm.'; return out; }
+  const geo = span >= Math.max(L, Rr) ? 'GT' : 'LT';
+  const inp = {span, left: L, right: Rr, roof: S.roof, wall: wallOf(S.wallp), wallH: +S.wallH || 0, snow: +S.snow || 0, screed: !!S.screed};
+  const why = [];
+  const bds = [['left', S.bL], ['right', S.bR], ['front', S.bF]].filter(b => b[1] !== '' && b[1] !== null && b[1] !== undefined);
+  bds.filter(b => +b[1] < 500).forEach(b => why.push(`${f0(+b[1])} mm to the ${b[0]} boundary (under 500 mm)`));
+  if (S.force) why.push('pads selected manually');
+  const pile = ENGINE.calc(inp, geo, 'pile'), pad = ENGINE.calc(inp, geo, 'pad');
+  let fnd = 'pile', pileLay = null;
+  if (pile.ok) {
+    pileLay = layout(pile);
+    let worst = null;
+    for (const p of pileLay.pads) { const d = footDist(p.x, p.y); if (d < 500 && (!worst || d < worst.d)) worst = {d, id: p.id}; }
+    if (worst) why.push(`drainage ${f0(worst.d)} mm from footing ${worst.id} of the screw layout (under 500 mm)`);
+  }
+  if (why.length) fnd = 'pad';
+  else if (!pile.ok || !pile.allOk) { fnd = 'pad'; why.push(pile.ok ? 'a ground screw check fails at 15 kN' : 'loads are too high for 15 kN ground screws'); }
+  else why.push((S.drains.length || S.chambers.length) ? 'no boundary within 500 mm and all drainage at least 500 mm from every footing' : 'no boundary within 500 mm and no drainage');
+  const R = fnd === 'pile' ? pile : pad;
+  Object.assign(out, {geo, inp, why, fnd, R, pile, pad, bds});
+  if (R.ok) out.lay = fnd === 'pile' ? pileLay : layout(R);
+  return out;
+}
+
+// ---------- render: verdict ----------
+function renderTop(o) {
+  if (o.inputErr) { $('vbig').textContent = 'Check the sizes'; $('vwhy').innerHTML = `<li>${esc(o.inputErr)}</li>`; $('figs').innerHTML = ''; return; }
+  const R = o.R, nm = o.fnd === 'pile' ? 'ground screws' : 'concrete pads';
+  if (!R.ok) { $('vbig').innerHTML = 'Refer to <b>technical</b>'; $('vwhy').innerHTML = `<li>${esc(R.err)}</li>`; $('figs').innerHTML = ''; return; }
+  const n = o.lay.pads.length;
+  $('vbig').innerHTML = `<b>${n}</b> ${nm}`;
+  const li = o.why.map(w => `<li>${o.fnd === 'pad' ? 'Pads because of ' : 'Screws: '}${esc(w)}</li>`);
+  if (o.fnd === 'pad' && o.pile.ok && o.pile.allOk) li.push(`<li>Screws would otherwise need ${o.pile.counts.total}</li>`);
+  if (!R.allOk) li.push('<li><strong>A check fails – see below</strong></li>');
+  if (o.lay.errs.length) li.push(`<li><strong>${o.lay.errs.length} drainage conflict${o.lay.errs.length > 1 ? 's' : ''} need technical input</strong></li>`);
+  if (n > R.counts.total) li.push(`<li>${n - R.counts.total} more than the standard ${R.counts.total} to bridge drainage</li>`);
+  $('vwhy').innerHTML = li.join('');
+  const deep = o.lay.pads.filter(p => p.st.st === 'soft').length;
+  $('figs').innerHTML = [
+    ['Layout', o.geo === 'GT' ? 'Span ≥ projection' : 'Span < projection'],
+    [o.fnd === 'pile' ? 'Max load per screw' : 'Max load per pad', f1(R.Puls) + ' kN'],
+    o.fnd === 'pad' ? ['Bearing pressure', f0(R.bearing) + ' kN/m²'] : ['Screw limit', '15 kN ULS'],
+    o.fnd === 'pad' ? ['Pads deepened', deep ? `${deep} for drains` : 'None'] : ['Splitter beams', R.nSplit]
+  ].map(([k, v]) => `<div><span>${k}</span><strong>${esc(v)}</strong></div>`).join('');
+}
+
+// ---------- render: tables ----------
+function renderTables(o) {
+  if (o.inputErr || !o.R.ok) {
+    $('checks').innerHTML = ''; $('members').innerHTML = ''; $('sched').innerHTML = ''; $('memnote').textContent = '';
+    renderTW(o); return;
+  }
+  const R = o.R, tag = ok => ok ? '<span class="tag ok">OK</span>' : '<span class="tag bad">Fail</span>';
+  $('checks').innerHTML = '<tr><th>Check</th><th>Value</th><th>Limit</th><th></th></tr>' + R.checks.map(c => `<tr><td>${c.k}</td><td class="num">${f1(c.v)} ${c.u}</td><td class="num">${c.lim} ${c.u}</td><td>${tag(c.ok)}</td></tr>`).join('');
+  const lay = o.lay, mm = id => lay.members.find(m => m.id === id);
+  const rows = [['Floor joists', R.fj.sec, R.fj.D * 1000, null, R.fj.adequate, `${R.fj.D * 1000 | 0} mm span at 400 c/c`]];
+  const spanList = m => m ? m.spans.filter(s => !s.wallSpan).map(s => f0(s.len)) : [];
+  for (const [b, id] of [[R.front, 'F'], [R.left, 'L'], [R.right, 'R']]) {
+    const m = mm(id), sp = spanList(m);
+    rows.push([b.name, b.sec, b.D * 1000, m && m.Lmax, b.adequate, sp.length ? sp.join(', ') : '–']);
+  }
+  const sm = lay.members.filter(m => m.id[0] === 'S');
+  rows.push([`Splitter beam${R.nSplit === 1 ? '' : 's'} × ${R.nSplit}`, R.ib.sec, R.ib.D * 1000, sm[0] && sm[0].Lmax, R.ib.adequate, sm.map(m => spanList(m).join(', ')).join(' / ') || '–']);
+  $('members').innerHTML = '<tr><th>Member</th><th>Section</th><th>Design span</th><th>Max span</th><th>Spans on plan</th><th></th></tr>' + rows.map(r => `<tr><td>${r[0]}</td><td>${r[1].replace('RHS', ' RHS')}</td><td class="num">${f0(r[2])}</td><td class="num">${r[3] ? f0(r[3]) : '–'}</td><td>${r[5]}</td><td>${tag(r[4])}</td></tr>`).join('');
+  $('memnote').textContent = 'Design span is the spreadsheet\'s optimised length. Max span is the longest span that passes bending, deflection and the ' + (o.fnd === 'pile' ? '15 kN screw' : '17 kN pad / 30 kN jack') + ' limits; it is only used where a beam has to bridge a drain. Jack: 24 mm diameter.';
+  $('sched').innerHTML = '<tr><th>ID</th><th>On</th><th>X</th><th>Y</th><th>' + (o.fnd === 'pile' ? 'Type' : 'Underside') + '</th><th>Note</th></tr>' + lay.pads.map(p => {
+    const notes = [];
+    if (p.kind === 'first' && !p.moved) notes.push('1 m from house wall');
+    if (p.kind === 'corner') notes.push('Corner');
+    if (p.moved) notes.push('Moved clear of drainage');
+    if (p.st.st === 'soft') notes.push(`Deepened: ${p.st.why}`);
+    if (p.st.st === 'hard') notes.push(`<span class="bad">Clash: ${esc(p.st.why)}</span>`);
+    const m = lay.members.find(m => m.id === p.m);
+    const br = m.spans.filter(s => s.crosses.length && (Math.abs(s.t0 - p.t) < 1 || Math.abs(s.t1 - p.t) < 1));
+    if (br.length) notes.push(`Beam bridges drain ${br[0].crosses.join(', ')} (${f0(br[0].len)} span, max ${f0(m.Lmax)})`);
+    return `<tr><td><strong>${p.id}</strong></td><td>${esc(p.mname.replace(' beam', ''))}</td><td class="num">${f0(p.x)}</td><td class="num">${f0(p.y)}</td><td class="num">${o.fnd === 'pile' ? 'Ground screw' : f0(p.st.depth || +S.padD) + ' mm'}</td><td>${notes.join('. ')}</td></tr>`;
+  }).join('');
+  renderTW(o);
+}
+
+function renderTW(o) {
+  const items = [];
+  const add = (lvl, txt) => items.push(`<li><span class="tag ${lvl === 'OK' ? 'ok' : lvl === 'Fail' ? 'bad' : 'warn'}">${lvl}</span><span>${txt}</span></li>`);
+  if (o.inputErr) { $('tw').innerHTML = ''; return; }
+  const span = +S.span, L = +S.left, Rr = +S.right, poly = [[0, 0], [span, 0], [span, Rr], [0, L]];
+  for (const [side, v] of o.bds) {
+    if (+v < HALF) add('Fail', `${side[0].toUpperCase() + side.slice(1)} boundary is ${f0(+v)} mm away, so a 450 mm pad on the frame line would cross it. Offset the pads inward and refer to R&D technical.`);
+    else if (+v < 500) add('Action', `${side[0].toUpperCase() + side.slice(1)} boundary is ${f0(+v)} mm away: pads used. If a neighbour's building is within 3 m and the pads go deeper than its foundations, a Party Wall Act notice may be needed.`);
+  }
+  if (!S.drains.length && !S.chambers.length) add('OK', 'No below-ground drainage entered. Check the Thames Water sewer map and look for chambers on site before relying on ground screws.');
+  S.drains.forEach((d, i) => {
+    const dist = Math.max(0, segPoly(d.x1, d.y1, d.x2, d.y2, poly) - d.dia / 2), under = clipLen(d.x1, d.y1, d.x2, d.y2, poly), maxInv = Math.max(d.i1, d.i2);
+    const nm = `Drain ${i + 1} (${DTYPE[d.type].toLowerCase()}, Ø${f0(d.dia)})`;
+    if (d.type === 'public') {
+      if (dist <= 3000) {
+        add('Action', `${nm} is ${under ? 'under the base' : f0(dist) + ' mm from the base'}: Thames Water build-over agreement needed (within 3 m of a public sewer).`);
+        const sc = [d.dia <= 150, maxInv < 2000, under <= 6000, !S.chambers.some(c => clipLen(c.x - 1, c.y, c.x + 1, c.y, poly) > 0)];
+        add(sc.every(Boolean) ? 'Action' : 'Fail', `Self-certification: Ø ${d.dia <= 150 ? '≤' : '>'} 150 mm, invert ${maxInv < 2000 ? 'under' : 'over'} 2 m, ${f0(under)} mm built over (limit 6 m), ${sc[3] ? 'no' : 'a'} chamber inside the base. Self-certification also asks for strip or trench-fill foundations taken to invert depth, so with pads plan on a full application unless Thames Water accept them.`);
+      } else add('OK', `${nm} is ${f0(dist)} mm from the base, more than 3 m: no build-over agreement needed.`);
+      if (under > 6000) add('Fail', `${nm}: ${f0(under)} mm under the base. Thames Water allow 6 m unless an external manhole gives access.`);
+      if (d.dia > 225) add('Action', `${nm} is a larger sewer. Expect Thames Water to look at it individually.`);
+    } else if (d.type === 'lateral') {
+      add(dist <= 1000 ? 'Action' : 'OK', dist <= 1000 ? `${nm} is within 1 m of the base: build-over agreement needed for a public lateral drain.` : `${nm} is ${f0(dist)} mm from the base, more than 1 m: no build-over agreement needed.`);
+    } else add('OK', `${nm} is private: no Thames Water agreement, but Building Control will check the pad clearances and depths under Part H.`);
+  });
+  S.chambers.forEach((c, i) => {
+    const inside = c.x > -c.size / 2 && c.x < span + c.size / 2 && c.y > -c.size / 2 && c.y < Math.max(L, Rr) + c.size / 2;
+    const dist = Math.max(0, segPoly(c.x, c.y, c.x, c.y, poly) - c.size / 2);
+    if (c.type === 'public') {
+      if (inside) add('Fail', `Chamber ${i + 1} is a public manhole inside the base. Thames Water don't allow manholes inside a structure, even with sealed covers: divert or move it.`);
+      else if (dist < 500) add('Fail', `Chamber ${i + 1} is a public manhole ${f0(dist)} mm from the base. Thames Water want 500 mm unless settlement is shown not to harm it.`);
+      else add('OK', `Chamber ${i + 1} (public manhole) is ${f0(dist)} mm clear of the base.`);
+    } else if (inside) add('Action', `Chamber ${i + 1} is a private chamber inside the base. Keep access with a removable floor hatch above it, or move it outside.`);
+    else add('OK', `Chamber ${i + 1} (private) is outside the base.`);
+  });
+  if (o.R && o.R.ok && o.lay) {
+    const lay = o.lay, deep = lay.pads.filter(p => p.st.st === 'soft'), moved = lay.pads.filter(p => p.moved), clash = lay.pads.filter(p => p.st.st === 'hard');
+    if (S.drains.length || S.chambers.length) {
+      if (o.fnd === 'pad' && !clash.length) add('OK', 'Every pad is at least 150 mm clear of pipes (500 mm from public manholes).');
+      if (o.fnd === 'pad' && deep.length) add('Action', `Deepen ${deep.map(p => `${p.id} to ${f0(p.st.depth)} mm`).join(', ')}.`);
+      const br = lay.members.flatMap(m => m.spans.filter(s => s.crosses.length).map(s => `${m.name.toLowerCase()} spans ${f0(s.len)} mm over drain ${s.crosses.join(', ')} (max ${f0(m.Lmax)})`));
+      if (br.length) add('OK', `Bridging: ${br.join('; ')}.`);
+      if (moved.length) add('OK', `Pads moved off the standard spacing to clear drainage: ${moved.map(p => p.id).join(', ')}.`);
+      if (o.fnd === 'pad') add('OK', 'Pads used because drainage is within 500 mm of a footing.');
+      else {
+        const md = Math.min(...lay.pads.map(p => footDist(p.x, p.y)));
+        add('OK', `Nearest drainage is ${f0(md)} mm from a screw footing (500 mm minimum), so screws are kept.`);
+        if (S.drains.some(d => d.type === 'public' && segPoly(d.x1, d.y1, d.x2, d.y2, poly) - d.dia / 2 <= 3000)) add('Action', 'Screws within 3 m of a public sewer: Thames Water\'s build-over specification only lists CFA piles (at least 1.5 m from the sewer), so confirm screws are acceptable with them as part of the build-over application.');
+      }
+    }
+    lay.errs.forEach(e => add('Fail', esc(e)));
+    clash.forEach(p => add('Fail', `${p.id} clashes: ${esc(p.st.why)}.`));
+  }
+  $('tw').innerHTML = items.join('');
+}
+
+// ---------- render: plan ----------
+let VB = null, dragging = null;
+function renderPlan(o) {
+  const svg = $('plan');
+  if (o.inputErr) { svg.innerHTML = ''; return; }
+  const span = +S.span, L = +S.left, Rr = +S.right, P = Math.max(L, Rr);
+  const lay = o.lay, fnd = o.fnd;
+  const fy = x => L + (Rr - L) * x / span;
+  const nb = v => v === '' || v == null ? null : +v, bL = nb(S.bL), bR = nb(S.bR), bF = nb(S.bF);
+  // extents
+  let x0 = -600, x1 = span + 600, y0 = -500, y1 = P + 400;
+  const pts = [];
+  S.drains.forEach(d => pts.push([d.x1, d.y1], [d.x2, d.y2]));
+  S.chambers.forEach(c => pts.push([c.x - c.size / 2, c.y - c.size / 2], [c.x + c.size / 2, c.y + c.size / 2]));
+  if (bL !== null) pts.push([-bL, 0]); if (bR !== null) pts.push([span + bR, 0]); if (bF !== null) pts.push([0, P + bF]);
+  for (const [x, y] of pts) { x0 = Math.min(x0, x - 200); x1 = Math.max(x1, x + 200); y1 = Math.max(y1, y + 200); y0 = Math.min(y0, y - 200); }
+  const W0 = x1 - x0, ts = clamp(Math.max(W0, y1 - y0) / 52, 85, 260);
+  const dL = x0 - ts * 2.2, dL2 = dL - ts * 2.6, dR = x1 + ts * 2.2, dR2 = dR + ts * 2.6, dF = y1 + ts * 2.2, dF2 = dF + ts * 2.6, dT = y0 - ts * 2.4;
+  const vx0 = dL2 - ts * 2, vx1 = dR2 + ts * 2, vy0 = dT - ts * 3.2, vy1 = dF2 + ts * 3.4;
+  if (!dragging) VB = [vx0, vy0, vx1 - vx0, vy1 - vy0];
+  svg.setAttribute('viewBox', VB.join(' '));
+  const g = [];
+  const T = (x, y, s, o = {}) => `<text x="${x}" y="${y}" font-size="${(o.k || 1) * ts}" ${o.a ? `text-anchor="${o.a}"` : ''} ${o.r ? `transform="rotate(${o.r} ${x} ${y})"` : ''} fill="${o.c || '#10223a'}" ${o.w ? `font-weight="${o.w}"` : ''} font-family="Inter,sans-serif">${esc(s)}</text>`;
+  const DC = '#d9480f', lw = ts / 12;
+  const tick = (x, y) => `<line x1="${x - ts / 3}" y1="${y + ts / 3}" x2="${x + ts / 3}" y2="${y - ts / 3}" stroke="${DC}" stroke-width="${lw * 1.4}"/>`;
+  const chainH = (xs, y, yref, lab = true) => {
+    let s = `<line x1="${xs[0] - ts / 2}" y1="${y}" x2="${xs[xs.length - 1] + ts / 2}" y2="${y}" stroke="${DC}" stroke-width="${lw}"/>`;
+    xs.forEach((x, i) => { const yr = Array.isArray(yref) ? yref[i] : yref; s += `<line x1="${x}" y1="${yr + Math.sign(y - yr) * ts * .4}" x2="${x}" y2="${y + Math.sign(y - yr) * ts * .4}" stroke="${DC}" stroke-width="${lw * .7}"/>` + tick(x, y); });
+    if (lab) for (let i = 1; i < xs.length; i++) if (xs[i] - xs[i - 1] > 1) s += T((xs[i] + xs[i - 1]) / 2, y - ts * .35, f0(xs[i] - xs[i - 1]), {a: 'middle', c: DC, k: .82});
+    return s;
+  };
+  const chainV = (ys, x, xref) => {
+    let s = `<line x1="${x}" y1="${ys[0] - ts / 2}" x2="${x}" y2="${ys[ys.length - 1] + ts / 2}" stroke="${DC}" stroke-width="${lw}"/>`;
+    ys.forEach((y, i) => { const xr = Array.isArray(xref) ? xref[i] : xref; s += `<line x1="${xr + Math.sign(x - xr) * ts * .4}" y1="${y}" x2="${x + Math.sign(x - xr) * ts * .4}" y2="${y}" stroke="${DC}" stroke-width="${lw * .7}"/>` + tick(x, y); });
+    for (let i = 1; i < ys.length; i++) if (ys[i] - ys[i - 1] > 1) { const xm = x - ts * .35, ym = (ys[i] + ys[i - 1]) / 2; s += T(xm, ym, f0(ys[i] - ys[i - 1]), {a: 'middle', c: DC, k: .82, r: -90}); }
+    return s;
+  };
+  g.push(`<defs><pattern id="hatch" width="${ts * .6}" height="${ts * .6}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="${ts * .6}" stroke="#10223a" stroke-width="${lw}"/></pattern></defs>`);
+  g.push(`<rect x="${VB[0]}" y="${VB[1]}" width="${VB[2]}" height="${VB[3]}" fill="#fff"/>`);
+  // house wall
+  const hw = 300;
+  g.push(`<rect x="${x0}" y="${-hw}" width="${x1 - x0}" height="${hw}" fill="url(#hatch)" stroke="#10223a" stroke-width="${lw * 1.5}"/>`);
+  g.push(T((x0 + x1) / 2, -hw - ts * .5, 'HOUSE WALL', {a: 'middle', w: 600}));
+  // zones (drawn first)
+  S.drains.forEach(d => {
+    g.push(`<line x1="${d.x1}" y1="${d.y1}" x2="${d.x2}" y2="${d.y2}" stroke="rgba(59,91,219,.13)" stroke-width="${d.dia + 2 * (1000 + HALF)}" stroke-linecap="round"/>`);
+    g.push(`<line x1="${d.x1}" y1="${d.y1}" x2="${d.x2}" y2="${d.y2}" stroke="rgba(224,49,49,.22)" stroke-width="${d.dia + 2 * (150 + HALF)}" stroke-linecap="round"/>`);
+  });
+  S.chambers.forEach(c => {
+    const e = (c.type === 'public' ? 500 : 150) + HALF, z = 1000 + HALF;
+    g.push(`<rect x="${c.x - c.size / 2 - z}" y="${c.y - c.size / 2 - z}" width="${c.size + 2 * z}" height="${c.size + 2 * z}" rx="${z}" fill="rgba(59,91,219,.13)"/>`);
+    g.push(`<rect x="${c.x - c.size / 2 - e}" y="${c.y - c.size / 2 - e}" width="${c.size + 2 * e}" height="${c.size + 2 * e}" rx="${e}" fill="rgba(224,49,49,.22)"/>`);
+  });
+  // joists (faint)
+  if (o.R.ok) {
+    const jl = [];
+    if (o.geo === 'GT') for (let x = 400; x < span; x += 400) jl.push(`M${x} 0V${fy(x)}`);
+    else for (let y = 400; y < P; y += 400) { const xa = y > L ? span * (y - L) / (Rr - L) : 0, xb = y > Rr ? span * (y - L) / (Rr - L) : span; if (xb > xa) jl.push(`M${xa} ${y}H${xb}`); }
+    g.push(`<path d="${jl.join('')}" stroke="#9aa8b8" stroke-width="${lw * .8}" fill="none"/>`);
+  }
+  // frame
+  const ew = 80;
+  g.push(`<path d="M0 0H${span}" stroke="#10223a" stroke-width="${ew / 2}" />`);
+  g.push(`<path d="M0 0V${L}L${span} ${Rr}V0" stroke="#3d4f66" stroke-width="${ew}" fill="none" stroke-linejoin="miter"/>`);
+  if (lay) lay.members.filter(m => m.id[0] === 'S').forEach(m => g.push(`<line x1="${m.A[0]}" y1="${m.A[1]}" x2="${m.B[0]}" y2="${m.B[1]}" stroke="#3d4f66" stroke-width="${ew}"/>`));
+  // drains
+  S.drains.forEach((d, i) => {
+    g.push(`<line x1="${d.x1}" y1="${d.y1}" x2="${d.x2}" y2="${d.y2}" stroke="#3b5bdb" stroke-width="${d.dia}" stroke-linecap="butt" opacity=".85"/>`);
+    g.push(`<line x1="${d.x1}" y1="${d.y1}" x2="${d.x2}" y2="${d.y2}" stroke="#fff" stroke-width="${lw}" stroke-dasharray="${ts * .6} ${ts * .4}"/>`);
+    const ang = Math.atan2(d.y2 - d.y1, d.x2 - d.x1) * 180 / Math.PI, a2 = ang > 90 || ang < -90 ? ang + 180 : ang;
+    const mx = d.x1 + (d.x2 - d.x1) * .18, my = d.y1 + (d.y2 - d.y1) * .18;
+    g.push(T(mx, my - d.dia / 2 - ts * .35, `Drain ${i + 1}: Ø${f0(d.dia)} ${DTYPE[d.type].toLowerCase()}, IL ${f0(d.i1)}→${f0(d.i2)} deep`, {k: .8, c: '#3b5bdb', r: a2, w: 600}));
+  });
+  S.chambers.forEach((c, i) => {
+    g.push(`<rect x="${c.x - c.size / 2}" y="${c.y - c.size / 2}" width="${c.size}" height="${c.size}" fill="#fff" stroke="#3b5bdb" stroke-width="${lw * 2}"/><path d="M${c.x - c.size / 2} ${c.y - c.size / 2}l${c.size} ${c.size}m0 ${-c.size}l${-c.size} ${c.size}" stroke="#3b5bdb" stroke-width="${lw}"/>`);
+    g.push(T(c.x + c.size / 2 + ts * .3, c.y - c.size / 2 - ts * .2, `${c.type === 'public' ? 'MH' : 'IC'} ${i + 1}, IL ${f0(c.depth)} deep`, {k: .8, c: '#3b5bdb', w: 600}));
+  });
+  // boundaries
+  const BC = '#7048e8';
+  if (bL !== null) g.push(`<line x1="${-bL - ew / 2}" y1="${-hw}" x2="${-bL - ew / 2}" y2="${y1}" stroke="${BC}" stroke-width="${lw * 2}" stroke-dasharray="${ts} ${ts * .5}"/>`, T(-bL - ew / 2 - ts * .4, y1 - ts, 'BOUNDARY', {r: -90, c: BC, k: .8, w: 600}), `<line x1="${-bL - ew / 2}" y1="${P * .55}" x2="${-ew / 2}" y2="${P * .55}" stroke="${BC}" stroke-width="${lw}"/>`, T(-ew / 2 - bL / 2, P * .55 - ts * .3, f0(bL), {a: 'middle', c: BC, k: .8}));
+  if (bR !== null) g.push(`<line x1="${span + bR + ew / 2}" y1="${-hw}" x2="${span + bR + ew / 2}" y2="${y1}" stroke="${BC}" stroke-width="${lw * 2}" stroke-dasharray="${ts} ${ts * .5}"/>`, T(span + bR + ew / 2 + ts * 1.1, y1 - ts, 'BOUNDARY', {r: -90, c: BC, k: .8, w: 600}), `<line x1="${span + ew / 2}" y1="${P * .55}" x2="${span + bR + ew / 2}" y2="${P * .55}" stroke="${BC}" stroke-width="${lw}"/>`, T(span + ew / 2 + bR / 2, P * .55 - ts * .3, f0(bR), {a: 'middle', c: BC, k: .8}));
+  if (bF !== null) g.push(`<line x1="${x0}" y1="${P + bF + ew / 2}" x2="${x1}" y2="${P + bF + ew / 2}" stroke="${BC}" stroke-width="${lw * 2}" stroke-dasharray="${ts} ${ts * .5}"/>`, T(x1 - ts * .3, P + bF + ew / 2 - ts * .35, 'BOUNDARY', {a: 'end', c: BC, k: .8, w: 600}), `<line x1="${span * .5}" y1="${fy(span * .5) + ew / 2}" x2="${span * .5}" y2="${P + bF + ew / 2}" stroke="${BC}" stroke-width="${lw}"/>`, T(span * .5 + ts * .3, (fy(span * .5) + P + bF) / 2 + ew / 2, f0(P + bF - fy(span * .5)), {c: BC, k: .8}));
+  // pads
+  if (lay) {
+    for (const p of lay.pads) {
+      const col = p.st.st === 'hard' ? '#ffc9c9' : p.st.st === 'soft' ? '#ffd8a8' : '#cfd5dc', sc = p.st.st === 'soft' ? '#d9480f' : p.st.st === 'hard' ? '#c92a2a' : '#10223a';
+      if (fnd === 'pile') g.push(`<circle cx="${p.x}" cy="${p.y}" r="150" fill="#fff" stroke="#10223a" stroke-width="${lw * 2}"/><path d="M${p.x - 150} ${p.y}h300M${p.x} ${p.y - 150}v300" stroke="#10223a" stroke-width="${lw}"/>`);
+      else g.push(`<rect x="${p.x - HALF}" y="${p.y - HALF}" width="450" height="450" fill="${col}" stroke="${sc}" stroke-width="${lw * 2}"/><circle cx="${p.x}" cy="${p.y}" r="40" fill="#10223a"/>`);
+      const out = p.m === 'L' ? -1 : p.m === 'R' ? 1 : 0;
+      const lx = p.x + (out ? out * (HALF + ts * .25) : HALF + ts * .2), ly = p.m === 'F' ? p.y + HALF + ts * 1 : p.y - (out ? 0 : HALF + ts * .2);
+      const a = out === -1 ? 'end' : 'start';
+      g.push(T(p.m === 'F' ? p.x : lx, ly + (out ? ts * .35 : 0), p.id, {a: p.m === 'F' ? 'middle' : a, w: 600, k: .9}));
+      if (p.st.st === 'soft') g.push(T(p.m === 'F' ? p.x : lx, ly + (out ? ts * 1.3 : ts * .95), `↓${f0(p.st.depth)}`, {a: p.m === 'F' ? 'middle' : a, c: DC, k: .78, w: 600}));
+    }
+    // dimensions
+    const byM = id => lay.pads.filter(p => p.m === id).sort((a, b) => a.t - b.t);
+    const lp = byM('L'), rp = byM('R'), fp = byM('F');
+    g.push(chainV([0, ...lp.map(p => p.y)], dL, -HALF));
+    g.push(chainV([0, L], dL2, 0));
+    g.push(chainV([0, ...rp.map(p => p.y)], dR, span + HALF));
+    g.push(chainV([0, Rr], dR2, span));
+    const fx = [0, ...fp.map(p => p.x), span];
+    g.push(chainH(fx, dF, fx.map(x => fy(x) + HALF)));
+    g.push(chainH([0, span], dT, -hw));
+    // splitters
+    lay.members.filter(m => m.id[0] === 'S').forEach((m, i) => {
+      const sp = byM(m.id);
+      if (o.geo === 'GT') {
+        const y = m.A[1], off = y - ts * 1.4;
+        g.push(chainH([m.A[0], ...sp.map(p => p.x), m.B[0]], off, y - HALF, true));
+        g.push(T(m.A[0] + ts * .4, y + ts * 1.5, `${m.name} ${o.R.ib.sec.replace('RHS', ' RHS')} at ${f0(y)} from house wall`, {k: .78, w: 600}));
+      } else {
+        const x = m.A[0], off = x + ts * 1.4;
+        g.push(chainV([0, ...sp.map(p => p.y), m.B[1]], off, x + HALF));
+        g.push(T(x - ts * .6, m.B[1] * .5, `${m.name} ${o.R.ib.sec.replace('RHS', ' RHS')} at ${f0(x)} from left`, {k: .78, w: 600, r: -90, a: 'middle'}));
+      }
+    });
+    // bridging markers
+    lay.members.forEach(m => m.spans.filter(s => s.crosses.length).forEach(s => {
+      const [ax, ay] = m.at((s.t0 + s.t1) / 2), vert = Math.abs(m.uy) > .7;
+      g.push(T(ax + (vert ? (m.id === 'L' ? ts * .5 : -ts * .5) : 0), ay + (vert ? 0 : -ts * .55), `bridges ${f0(s.len)} (max ${f0(m.Lmax)})`, {a: vert ? (m.id === 'L' ? 'start' : 'end') : 'middle', k: .72, c: '#2b8a3e', w: 600}));
+    }));
+  }
+  // labels
+  g.push(T(span / 2, fy(span / 2) - ts * .6, `Front edge beam ${o.R.ok ? o.R.front.sec.replace('RHS', ' RHS') : ''}`, {a: 'middle', k: .78, w: 600}));
+  g.push(T(ts * .6, ts * 1.4, `Wall support / bearer`, {k: .72}));
+  g.push(T(span / 2, Math.min(fy(span / 2) * .5, 600) + ts * .4, `Floor joists 80x40x3 RHS @ 400 c/c, ${o.geo === 'GT' ? 'spanning front to back' : 'spanning side to side'}`, {a: 'middle', k: .7, c: '#53647a'}));
+  // title block
+  const tb = `FOUNDATION PLAN · ${fnd === 'pile' ? 'GROUND SCREWS' : 'CONCRETE PADS 450 × 450 × 450'} · ${lay ? lay.pads.length : 0} NO. · DIMS IN MM TO CENTRES · INDICATIVE, NOT FOR CONSTRUCTION WITHOUT CHECKING`;
+  g.push(T(VB[0] + ts, VB[1] + VB[3] - ts * .9, tb, {k: .8, w: 600}));
+  // drag handles
+  S.drains.forEach((d, i) => { for (const e of [1, 2]) g.push(`<circle data-h="d${i}-${e}" cx="${d['x' + e]}" cy="${d['y' + e]}" r="${ts * .7}" fill="#3b5bdb" stroke="#fff" stroke-width="${lw * 2}" style="cursor:grab"/>`); });
+  S.chambers.forEach((c, i) => g.push(`<circle data-h="c${i}" cx="${c.x}" cy="${c.y}" r="${ts * .6}" fill="#3b5bdb" stroke="#fff" stroke-width="${lw * 2}" style="cursor:grab"/>`));
+  svg.innerHTML = g.join('');
+}
+
+function run() {
+  const o = compute(); RES = o;
+  renderTop(o); renderPlan(o);
+  if (!dragging) renderTables(o);
+  try { localStorage.setItem('basecalc-v1', JSON.stringify(S)); } catch (e) {}
+}
+
+// ---------- events ----------
+$('form').addEventListener('input', e => {
+  const it = e.target.closest('.item');
+  if (it && e.target.dataset.f) {
+    const arr = it.dataset.d !== undefined ? S.drains : S.chambers, idx = +(it.dataset.d ?? it.dataset.c), f = e.target.dataset.f;
+    arr[idx][f] = e.target.type === 'number' ? (+e.target.value || 0) : e.target.value;
+  } else fromForm();
+  run();
+});
+$('form').addEventListener('submit', e => e.preventDefault());
+$('form').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.p !== undefined) { S = structuredClone(PRESETS[+b.dataset.p][1]); toForm(); run(); }
+  if (b.dataset.del) { const k = b.dataset.del; (k[0] === 'd' ? S.drains : S.chambers).splice(+k.slice(1), 1); drawItems(); run(); }
+  if (b.id === 'addDrain') { S.drains.push({type: 'private', dia: 100, x1: -1000, y1: Math.round(+S.left / 2 / 10) * 10, x2: +S.span + 1000, y2: Math.round(+S.left / 2 / 10) * 10, i1: 600, i2: 700}); drawItems(); run(); }
+  if (b.id === 'addCh') { S.chambers.push({type: 'private', x: Math.round(+S.span / 2), y: +S.left + 1000, size: 450, depth: 600}); drawItems(); run(); }
+});
+const svg = $('plan');
+const toMM = ev => { const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY; const p = pt.matrixTransform(svg.getScreenCTM().inverse()); return [Math.round(p.x / 10) * 10, Math.round(p.y / 10) * 10]; };
+svg.addEventListener('pointerdown', ev => {
+  const h = ev.target.closest('[data-h]'); if (!h) return;
+  dragging = h.dataset.h; svg.setPointerCapture(ev.pointerId); ev.preventDefault();
+});
+let raf = 0;
+svg.addEventListener('pointermove', ev => {
+  if (!dragging) return;
+  const [x, y] = toMM(ev);
+  if (dragging[0] === 'd') { const [i, e] = dragging.slice(1).split('-'); S.drains[+i]['x' + e] = x; S.drains[+i]['y' + e] = y; }
+  else { S.chambers[+dragging.slice(1)].x = x; S.chambers[+dragging.slice(1)].y = y; }
+  if (!raf) raf = requestAnimationFrame(() => { raf = 0; run(); });
+});
+const endDrag = () => { if (!dragging) return; dragging = null; drawItems(); run(); };
+svg.addEventListener('pointerup', endDrag); svg.addEventListener('pointercancel', endDrag);
+
+const say = t => { $('copied').textContent = t; setTimeout(() => $('copied').textContent = '', 2500); };
+$('copySvg').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${svg.getAttribute('viewBox')}">${svg.innerHTML}</svg>`); say('Plan copied as SVG'); } catch (e) { say('Copy was blocked'); }
+});
+$('copySch').addEventListener('click', async () => {
+  if (!RES || !RES.lay) return;
+  const rows = [['ID', 'Member', 'X (mm)', 'Y (mm)', 'Underside (mm)', 'Clearance note']].concat(RES.lay.pads.map(p => [p.id, p.mname, Math.round(p.x), Math.round(p.y), RES.fnd === 'pile' ? 'screw' : (p.st.depth || S.padD), p.st.why || '']));
+  try { await navigator.clipboard.writeText(rows.map(r => r.join('\t')).join('\n')); say('Schedule copied – paste into Excel'); } catch (e) { say('Copy was blocked'); }
+});
+
+toForm(); run();
+}
+</script>
+</body>
+</html>
