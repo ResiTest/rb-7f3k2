@@ -59,6 +59,8 @@ legend{font-family:Outfit,sans-serif;font-weight:600;font-size:16px;padding:0 6p
 .item header{display:flex;justify-content:space-between;align-items:center;gap:8px;font-weight:600}
 .item header button{min-height:36px;padding:0 10px;font-size:14px}
 .row{display:flex;gap:8px;flex-wrap:wrap}
+#rectIn[hidden],#stepIn[hidden]{display:none!important}
+.bay{border:1px solid var(--line);border-radius:8px;padding:8px 10px 10px;display:grid;gap:6px}.bay header{display:flex;justify-content:space-between;align-items:center;font-weight:600;font-size:14px;min-height:32px}.bay header button{min-height:32px;padding:0 10px;font-size:14px}
 .step{border-left:4px solid var(--acc);padding:6px 0 6px 10px;display:grid;gap:8px}.step.done{border-color:#2f9e44}
 #pickBar{position:sticky;top:8px;z-index:3;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;background:#9c36b5;color:#fff;border-radius:10px;padding:8px 12px;margin-bottom:8px;font-weight:600}#pickBar input,#pickBar select{color:#10223a;background:#fff}#pickBar button{min-height:36px;background:#fff;color:#10223a;border:0}
 .aibox{border:1px solid var(--sky);border-radius:8px;padding:10px;display:grid;gap:8px;background:var(--bg)}.row button{flex:1}
@@ -78,6 +80,8 @@ legend{font-family:Outfit,sans-serif;font-weight:600;font-size:16px;padding:0 6p
 <div><label>Start from</label><div id="presets"></div><p class="hint" style="margin-top:6px">The first preset is sample site data.</p></div>
 <div><label for="job">Job reference or address</label><input id="job" type="text" placeholder="e.g. 67 Manor Park Road, NW10"></div>
 <fieldset><legend>Base size</legend>
+<div><label for="shape">Shape</label><select id="shape"><option value="rect">Rectangle</option><option value="step">Stepped – bays of different depth</option></select></div>
+<div id="rectIn" style="display:grid;gap:10px">
 <div class="three">
 <div><label for="span">Span (mm)</label><input id="span" type="number" inputmode="numeric" step="10"></div>
 <div><label for="left">Left proj.</label><input id="left" type="number" inputmode="numeric" step="10"></div>
@@ -85,6 +89,12 @@ legend{font-family:Outfit,sans-serif;font-weight:600;font-size:16px;padding:0 6p
 </div>
 <label class="chk"><input id="same" type="checkbox">Same projection both sides</label>
 <p class="hint">Span runs along the house wall; projections run out from it. Dimensions are to the base frame setting-out lines.</p>
+</div>
+<div id="stepIn" style="display:grid;gap:10px" hidden>
+<p class="hint">Split the base into bays wherever the front steps, left to right as seen from the garden. Projection is from the main house wall line to the front of that bay. Set back is how far that bay's own house wall sits behind the main line, for a side return; otherwise 0. All in mm.</p>
+<div id="bays"></div>
+<div class="row"><button type="button" id="addBay">Add bay</button></div>
+</div>
 </fieldset>
 <fieldset><legend>Loading</legend>
 <div><label for="roof">Roof type</label><select id="roof"></select></div>
@@ -104,7 +114,7 @@ legend{font-family:Outfit,sans-serif;font-weight:600;font-size:16px;padding:0 6p
 </div>
 </fieldset>
 <fieldset><legend>Below-ground drainage</legend>
-<p class="hint">X runs along the house wall from the left edge of the base; Y runs out from the house wall. Drag the blue handles on the plan to move a run.</p>
+<p class="hint">X runs along the house wall from the left edge of the base (bay 1 on a stepped base); Y runs out from the house wall. Drag the blue handles on the plan to move a run.</p>
 <div id="drains"></div>
 <div class="row"><button type="button" id="addDrain">Add drain run</button><button type="button" id="addCh">Add chamber</button></div>
 <div class="two">
@@ -388,25 +398,41 @@ const wallOf = p => Object.keys(WALLS).find(k => WALLS[k].includes(p)) || 'mediu
 $('roof').innerHTML = Object.entries(ENGINE.ROOF).map(([k, v]) => `<option value="${esc(k)}">${esc(k)} (${v} kN/m²)</option>`).join('');
 $('wallp').innerHTML = Object.entries(WALLS).map(([k, list]) => `<optgroup label="${WLABEL[k]}">${list.map(p => `<option>${esc(p)}</option>`).join('')}</optgroup>`).join('');
 
-const base = {span: 5520, left: 3600, right: 3600, same: true, roof: 'Glazed', wallp: 'Hup! brickslips', wallH: 2400, snow: 0.6, screed: false, bL: '', bR: '', bF: '', padD: 450, maxD: 1500, force: false, drains: [], chambers: []};
+const base = {shape: 'rect', span: 5520, left: 3600, right: 3600, same: true, roof: 'Glazed', wallp: 'Hup! brickslips', wallH: 2400, snow: 0.6, screed: false, bL: '', bR: '', bF: '', padD: 450, maxD: 1500, force: false, drains: [], chambers: []};
 const PRESETS = [
   ['Sample: sewer + tight boundary', {...base, bL: 350, drains: [{type: 'public', dia: 150, x1: -1500, y1: 2900, x2: 7200, y2: 2500, i1: 1100, i2: 1250}], chambers: [{type: 'private', x: 4600, y: 4300, size: 600, depth: 700}]}],
   ['Drain under a corner', {...base, drains: [{type: 'private', dia: 100, x1: -1800, y1: 4600, x2: 2200, y2: 2400, i1: 600, i2: 750}]}],
   ['5520 × 3600 glazed roof', {...base}],
   ['4250 × 2825 UltraRoof', {...base, span: 4250, left: 2825, right: 2825, roof: 'UltraRoof', wallp: 'Hup! rendered'}],
   ['3860 × 3930 screed', {...base, span: 3860, left: 3930, right: 3930, roof: 'UltraRoof', wallp: 'Hup! brick mesh', wallH: 2100, screed: true}],
-  ['3000 × 4000 light', {...base, span: 3000, left: 4000, right: 4000, roof: 'UltraRoof', wallp: 'Hup! brick mesh', wallH: 2100}]
+  ['3000 × 4000 light', {...base, span: 3000, left: 4000, right: 4000, roof: 'UltraRoof', wallp: 'Hup! brick mesh', wallH: 2100}],
+  ['Stepped: deeper left bay', {...base, shape: 'step', bays: [{w: 2700, p: 4100, s: 0}, {w: 2870, p: 2870, s: 0}], bR: 100, drains: [{type: 'private', dia: 100, x1: -1500, y1: 600, x2: 7000, y2: 600, i1: 600, i2: 700}]}],
+  ['Wrap-around: side return + rear', {...base, shape: 'step', bays: [{w: 2000, p: 3000, s: 3500}, {w: 4000, p: 3000, s: 0}]}]
 ];
 let S;
 try { S = JSON.parse(localStorage.getItem('basecalc-v1')); } catch (e) {}
 if (!S || !S.span) S = structuredClone(PRESETS[0][1]);
 $('presets').innerHTML = PRESETS.map((p, i) => `<button type="button" data-p="${i}">${esc(p[0])}</button>`).join('');
 
-const FIELDS = ['job', 'span', 'left', 'right', 'same', 'roof', 'wallp', 'wallH', 'snow', 'screed', 'bL', 'bR', 'bF', 'padD', 'maxD', 'force'];
+const FIELDS = ['job', 'shape', 'span', 'left', 'right', 'same', 'roof', 'wallp', 'wallH', 'snow', 'screed', 'bL', 'bR', 'bF', 'padD', 'maxD', 'force'];
 function toForm() {
   for (const k of FIELDS) { const el = $(k); if (el.type === 'checkbox') el.checked = !!S[k]; else el.value = S[k] ?? ''; }
   $('right').disabled = !!S.same;
+  showShape();
   drawItems(); drawSurvey(); drawPlan(); $('fitAll').checked = !!S.fitAll;
+}
+function showShape() {
+  const st = S.shape === 'step';
+  $('rectIn').hidden = st; $('stepIn').hidden = !st;
+  if (st) drawBays();
+}
+function drawBays() {
+  const n = S.bays.length;
+  $('bays').innerHTML = S.bays.map((b, i) => `<div class="bay" data-b="${i}"><header>Bay ${i + 1}${n > 2 ? `<button type="button" data-delbay="${i}" aria-label="Remove bay ${i + 1}">Remove</button>` : ''}</header>
+  <div class="three"><div><label for="bw${i}">Width</label><input id="bw${i}" type="number" inputmode="numeric" step="10" data-bf="w" value="${+b.w}"></div>
+  <div><label for="bp${i}">Projection</label><input id="bp${i}" type="number" inputmode="numeric" step="10" data-bf="p" value="${+b.p}"></div>
+  <div><label for="bs${i}">Set back</label><input id="bs${i}" type="number" inputmode="numeric" step="10" data-bf="s" value="${+b.s || 0}"></div></div></div>`).join('');
+  $('addBay').disabled = n >= 5;
 }
 function fromForm() {
   for (const k of FIELDS) {
@@ -417,6 +443,11 @@ function fromForm() {
   }
   if (S.same) { S.right = S.left; $('right').value = S.left; }
   $('right').disabled = !!S.same;
+  if (S.shape === 'step' && !(S.bays && S.bays.length >= 2)) {
+    const w = Math.round((+S.span || 5000) / 20) * 10, p = +S.left || 3000;
+    S.bays = [{w, p, s: 0}, {w: (+S.span || 5000) - w, p: Math.max(1500, Math.round(p * .7 / 10) * 10), s: 0}];
+  }
+  if ($('stepIn').hidden === (S.shape === 'step')) showShape();
 }
 const DTYPE = {public: 'Public sewer', lateral: 'Public lateral drain', private: 'Private drain'};
 const CTYPE = {public: 'Public manhole', private: 'Private inspection chamber'};
@@ -788,7 +819,7 @@ async function loadPlan(file) {
       const W = Math.min(2000, img.naturalWidth), H = Math.round(img.naturalHeight * W / img.naturalWidth), c = document.createElement('canvas'); c.width = W; c.height = H;
       const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.drawImage(img, 0, 0, W, H);
       PLDOC = null;
-      S.plan = {name: file.name, img: c.toDataURL('image/jpeg', .75), iw: W, ih: H, cx: W / 2, cy: H / 2, sc: 10, rot: 0, tx: +S.span / 2, ty: -H * 5, show: true, op: .6, off: 0, placed: false, scales: [], scale: '', scaleFrom: 'not set: use Set scale from 2 points', page: 1, pages: 1};
+      S.plan = {name: file.name, img: c.toDataURL('image/jpeg', .75), iw: W, ih: H, cx: W / 2, cy: H / 2, sc: 10, rot: 0, tx: baseW() / 2, ty: -H * 5, show: true, op: .6, off: 0, placed: false, scales: [], scale: '', scaleFrom: 'not set: use Set scale from 2 points', page: 1, pages: 1};
       drawPlan(); run();
     }
     msg.textContent = '';
@@ -805,7 +836,7 @@ async function usePlanPage(p, name) {
   const prev = S.plan;
   const den = scales[0] || 0;
   S.plan = {name: name || (prev && prev.name) || 'Plan', img: c.toDataURL('image/jpeg', .72), iw: c.width, ih: c.height, cx: c.width / 2, cy: c.height / 2,
-    sc: den ? mmPerPxAt1 * den : 10, mmPerPxAt1, rot: 0, tx: +S.span / 2, ty: -c.height * (den ? mmPerPxAt1 * den : 10) / 2, show: true, op: .6, off: prev ? prev.off : 0, placed: false,
+    sc: den ? mmPerPxAt1 * den : 10, mmPerPxAt1, rot: 0, tx: baseW() / 2, ty: -c.height * (den ? mmPerPxAt1 * den : 10) / 2, show: true, op: .6, off: prev ? prev.off : 0, placed: false,
     scales, scale: den ? String(den) : '', scaleFrom: den ? `1:${den} printed on the drawing (check the paper size matches)` : 'not found on the drawing: use Set scale from 2 points', page: p, pages: PLDOC.numPages};
   drawPlan(); run();
 }
@@ -874,17 +905,16 @@ function applyCal() {
 
 function surveyItems() {
   const v = S.survey; if (!v || !v.on || !v.segs || !v.placed) return {dr: [], ch: []};
-  const span = +S.span, L = +S.left, Rr = +S.right, poly = [[0, 0], [span, 0], [span, Rr], [0, L]];
   const dr = [], ch = []; let kF = 0, kS = 0, kC = 0;
   for (const q of v.segs) {
     const [x1, y1] = svT(q.x1, q.y1), [x2, y2] = svT(q.x2, q.y2), u = v.cfg[q.use], sh = (q.use === 'foul' ? 'F' : 'S') + (q.use === 'foul' ? ++kF : ++kS);
-    if (v.near && segPoly(x1, y1, x2, y2, poly) > 5000) continue;
+    if (v.near && polyDist(x1, y1, x2, y2) > 5000) continue;
     const dep = q.depth || u.depth;
     dr.push({type: q.type || u.type, dia: q.dia || u.dia, x1, y1, x2, y2, i1: dep, i2: dep, survey: true, use: q.use, name: `surveyed run ${sh}`, label: `Run ${sh}`, short: sh});
   }
   for (const r of v.rects) {
     const [x, y] = svT(r.x, r.y), u = v.cfg[r.use || 'foul'], k = ++kC;
-    if (v.near && segPoly(x, y, x, y, poly) > 5000) continue;
+    if (v.near && polyDist(x, y, x, y) > 5000) continue;
     const nm = r.name || `Survey MH ${k}`;
     ch.push({type: (r.type || u.type) === 'public' ? 'public' : 'private', x, y, size: clamp(Math.max(r.w, r.h) * v.sc, 450, 1200), depth: r.depth || u.depth, survey: true, name: `surveyed chamber ${nm}`, label: nm, short: r.name || `SMH${k}`});
   }
@@ -919,7 +949,7 @@ async function useDrawing(di) {
   const xs = d.segs.flatMap(q => [q.x1, q.x2]), ys = d.segs.flatMap(q => [q.y1, q.y2]);
   S.survey = {name: res.name, di, pages: res.drawings.map(x => x.title), img, ix0, iy0, imw, imh, iw: Math.round(d.vp.width), ih: Math.round(d.vp.height),
     segs: d.segs.map(q => ({x1: Math.round(q.x1), y1: Math.round(q.y1), x2: Math.round(q.x2), y2: Math.round(q.y2), use: q.use})), rects: d.rects.map(r => ({x: Math.round(r.x), y: Math.round(r.y), w: r.w, h: r.h, use: r.use})),
-    cx: (Math.min(...xs) + Math.max(...xs)) / 2, cy: (Math.min(...ys) + Math.max(...ys)) / 2, sc, tx: +S.span / 2, ty: Math.max(+S.left, +S.right) / 2, rot: 0,
+    cx: (Math.min(...xs) + Math.max(...xs)) / 2, cy: (Math.min(...ys) + Math.max(...ys)) / 2, sc, tx: baseW() / 2, ty: baseP() / 2, rot: 0,
     box: d.box, notes: (res.notes || '').slice(0, 2000), on: true, show: true, near: true, op: .45, placed: false, off: 0, cfg, shared: res.shared, scaleFrom: secMax ? 'the longest surveyed section' : 'an assumed 1:100 drawing',
     sections: secs.map(s => ({up: s.up, dn: s.dn, len: s.len, dia: s.dia, use: s.use, dUp: s.dUp, dDn: s.dDn}))};
   drawSurvey(); run();
@@ -1160,6 +1190,50 @@ function footDist(x, y) {
   return Math.max(0, m);
 }
 
+// ---------- base shape ----------
+// A rectangle (or a trapezoid when the projections differ), or a stepped base made of bays side by side
+// along the house wall. Each bay has its own width, projection (from the main house wall line) and
+// wall set back (how far its own house wall sits behind the main line, for a side return).
+const baseW = () => S.shape === 'step' ? (S.bays || []).reduce((s, b) => s + (+b.w || 0), 0) : +S.span;
+const baseP = () => S.shape === 'step' ? Math.max(0, ...(S.bays || []).map(b => +b.p || 0)) : Math.max(+S.left, +S.right);
+function shapeG() {
+  const E = [], add = (a, b, dir, extra) => { if (Math.hypot(b[0] - a[0], b[1] - a[1]) > .5) E.push({a, b, dir, ...extra}); };
+  let bays, mode = S.shape === 'step' ? 'step' : 'rect', err = null;
+  if (mode === 'step') {
+    let x = 0;
+    bays = (S.bays || []).map(b => { const o = {w: +b.w || 0, p: +b.p || 0, s: +b.s || 0}; o.x0 = x; x += o.w; o.x1 = x; o.y0 = -o.s; o.y1 = o.p; o.yf = o.p; return o; });
+    if (!bays.length || bays.some(b => b.w < 1000 || b.w > 15000 || b.p < 300 || b.p + b.s < 1500 || b.p + b.s > 15000 || b.s < 0)) err = 'Each bay needs a width of 1,000–15,000 mm, a projection of at least 300 mm and a depth (projection plus wall set back) of 1,500–15,000 mm.';
+    else {
+      const B = bays, n = B.length;
+      add([B[0].x0, B[0].y0], [B[0].x0, B[0].y1], 'L');
+      for (let i = 0; i < n; i++) {
+        add([B[i].x0, B[i].y1], [B[i].x1, B[i].y1], 'F');
+        if (i < n - 1) add([B[i].x1, B[i].y1], [B[i].x1, B[i + 1].y1], B[i + 1].y1 < B[i].y1 ? 'R' : 'L');
+      }
+      add([B[n - 1].x1, B[n - 1].y1], [B[n - 1].x1, B[n - 1].y0], 'R');
+      for (let i = n - 1; i >= 0; i--) {
+        add([B[i].x1, B[i].y0], [B[i].x0, B[i].y0], 'W');
+        // side wall of the house where the wall line steps (house on the side whose wall is further out)
+        if (i > 0) add([B[i].x0, B[i].y0], [B[i].x0, B[i - 1].y0], 'H', {house: B[i - 1].y0 > B[i].y0 ? -1 : 1});
+      }
+    }
+  } else {
+    const span = +S.span, L = +S.left, Rr = +S.right;
+    bays = [{x0: 0, x1: span, y0: 0, y1: Math.max(L, Rr), yl: L, yr: Rr, yf: Math.min(L, Rr), w: span}];
+    add([0, 0], [0, L], 'L'); add([0, L], [span, Rr], 'F'); add([span, Rr], [span, 0], 'R'); add([span, 0], [0, 0], 'W');
+  }
+  const poly = E.map(e => e.a), xs = poly.map(p => p[0]), ys = poly.map(p => p[1]);
+  const rects = mode === 'step' ? bays.map(b => [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]]) : [poly];
+  const G = {mode, bays, edges: E, poly, rects, err, xmin: Math.min(0, ...xs), xmax: Math.max(...xs, 0), ymin: Math.min(0, ...ys), ymax: Math.max(...ys, 0)};
+  // front line (deepest) at x, and the house wall line at x
+  G.frontAt = x => { let y = -Infinity; for (const e of E) if (e.dir === 'F') { const xa = Math.min(e.a[0], e.b[0]), xb = Math.max(e.a[0], e.b[0]); if (x >= xa - .5 && x <= xb + .5) y = Math.max(y, xb > xa ? e.a[1] + (e.b[1] - e.a[1]) * (x - e.a[0]) / (e.b[0] - e.a[0]) : e.a[1]); } return y === -Infinity ? G.ymax : y; };
+  G.backAt = x => { let y = Infinity; for (const e of E) if (e.dir === 'W') { const xa = Math.min(e.a[0], e.b[0]), xb = Math.max(e.a[0], e.b[0]); if (x >= xa - .5 && x <= xb + .5) y = Math.min(y, e.a[1]); } return y === Infinity ? 0 : y; };
+  G.inside = (x, y) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, yi] = poly[i], [xj, yj] = poly[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
+  return G;
+}
+const polyClip = (ax, ay, bx, by) => (G || shapeG()).rects.reduce((s, r) => s + clipLen(ax, ay, bx, by, r), 0);
+const polyDist = (ax, ay, bx, by) => polyClip(ax, ay, bx, by) > 0 ? 0 : Math.min(...(G || shapeG()).rects.map(r => segPoly(ax, ay, bx, by, r)));
+
 // ---------- layout solver ----------
 function solveSeg(stAt, a, b, nDef, Smax, gapA, gapB) {
   const def = []; for (let k = 1; k <= nDef; k++) def.push(a + (b - a) * k / (nDef + 1));
@@ -1200,23 +1274,23 @@ function solveSeg(stAt, a, b, nDef, Smax, gapA, gapB) {
   return {err: true};
 }
 
-function layout(R) {
-  const span = +S.span, L = +S.left, Rr = +S.right, geo = R.geo;
-  const fy = x => L + (Rr - L) * x / span;
-  const members = [], pads = [], errs = [], reviews = [];
+// tools shared by the rectangle and stepped layouts
+function layoutKit(fnd) {
+  const K = {members: [], pads: [], errs: [], reviews: [], fnd};
+  const {members, pads, errs, reviews} = K;
   // a review cloud: rect in plan mm, short title, longer detail
-  const rv = (x0, y0, x1, y1, title, detail) => reviews.push({x0: Math.min(x0, x1), y0: Math.min(y0, y1), x1: Math.max(x0, x1), y1: Math.max(y0, y1), title, detail});
-  const mk = (id, name, beam, A, B, isInt) => {
+  K.rv = (x0, y0, x1, y1, title, detail) => reviews.push({x0: Math.min(x0, x1), y0: Math.min(y0, y1), x1: Math.max(x0, x1), y1: Math.max(y0, y1), title, detail});
+  K.mk = (id, name, beam, A, B, isInt, geo, extra = {}) => {
     const len = Math.hypot(B[0] - A[0], B[1] - A[1]);
     const ux = (B[0] - A[0]) / len, uy = (B[1] - A[1]) / len;
-    const m = {id, name, beam, A, B, len, ux, uy, at: t => [A[0] + ux * t, A[1] + uy * t], Lmax: ENGINE.maxSpan(beam, R.fnd, geo, isInt) * 1000, sup: []};
+    const m = {id, name, beam, sec: beam.sec, A, B, len, ux, uy, at: t => [A[0] + ux * t, A[1] + uy * t], Lmax: ENGINE.maxSpan(beam, fnd, geo, isInt) * 1000, sup: [], ...extra};
     m.Smax = m.Lmax;
     const cache = new Map();
-    m.st = t => { if (R.fnd === 'pile') return {st: 'ok'}; const k = Math.round(t); if (!cache.has(k)) { const [x, y] = m.at(k); cache.set(k, padStatus(x, y)); } return cache.get(k); };
+    m.st = t => { if (fnd === 'pile') return {st: 'ok'}; const k = Math.round(t); if (!cache.has(k)) { const [x, y] = m.at(k); cache.set(k, padStatus(x, y)); } return cache.get(k); };
     members.push(m); return m;
   };
   // nearest position to t0 inside [lo, hi] that isn't a clash; preferOk looks for a no-deepening spot first
-  const nearest = (m, t0, lo, hi, preferOk) => {
+  K.nearest = (m, t0, lo, hi, preferOk) => {
     let soft = null; const lim = Math.max(t0 - lo, hi - t0);
     for (let d = 0; d <= lim; d += 10) for (const t of d ? [t0 - d, t0 + d] : [t0]) {
       if (t < lo || t > hi) continue;
@@ -1226,91 +1300,98 @@ function layout(R) {
     }
     return soft;
   };
-  const addPad = (m, t, kind, extra = {}) => { const [x, y] = m.at(t); const st = m.st(t); const p = {x, y, m: m.id, mname: m.name, t, kind, st, ...extra}; pads.push(p); m.sup.push({t, pad: p}); return p; };
+  K.addPad = (m, t, kind, extra = {}) => { const [x, y] = m.at(t); const st = m.st(t); const p = {x, y, m: m.id, mname: m.name, side: m.side, t, kind, st, ...extra}; pads.push(p); m.sup.push({t, pad: p}); return p; };
   // movable pads: auto positions, replaced by hand-set positions for the same arrangement
-  const placeFree = (m, ts, autoDef, kinds, lo, hiGap, fa, fb) => {
-    const sig = `${Math.round(m.len)}|${R.fnd}|${ts.length}|${Math.round(m.A[0])},${Math.round(m.A[1])}|${Math.round(fa)}|${Math.round(fb)}`;
+  K.placeFree = (m, ts, autoDef, kinds, lo, hiGap, fa, fb) => {
+    const sig = `${Math.round(m.len)}|${fnd}|${ts.length}|${Math.round(m.A[0])},${Math.round(m.A[1])}|${Math.round(fa)}|${Math.round(fb)}`;
     const ov = S.ov && S.ov[m.id];
     let hand = false;
     if (ov && ov.sig === sig && ov.ts.length === ts.length) {
       ts = ov.ts.map((t, i) => {
         if (m.st(t).st !== 'hard') return t;
         const a = i ? ov.ts[i - 1] + 600 : lo, b = i < ov.ts.length - 1 ? ov.ts[i + 1] - 600 : m.len - hiGap;
-        const r = nearest(m, t, Math.max(lo, a), Math.min(m.len - hiGap, b), false);
+        const r = K.nearest(m, t, Math.max(lo, a), Math.min(m.len - hiGap, b), false);
         return r ? r.t : t;
       });
       hand = true;
     }
     Object.assign(m, {sig, free: ts, lo, hiGap, fa, fb});
-    ts.forEach((t, i) => addPad(m, t, kinds(i), {fi: i, hand: hand && Math.abs(t - (m.auto[i] ?? t)) > 4, moved: !autoDef.some(d => Math.abs(d - t) < 5)}));
+    ts.forEach((t, i) => K.addPad(m, t, kinds(i), {fi: i, hand: hand && Math.abs(t - (m.auto[i] ?? t)) > 4, moved: !autoDef.some(d => Math.abs(d - t) < 5)}));
   };
-  const solve = (m, a, b, n, gA, gB, design) => {
+  K.solve = (m, a, b, n, gA, gB, design) => {
     m.Smax = Math.max(m.Lmax, design);
     let r = solveSeg(m.st, a, b, n, m.Smax, gA, gB);
     if (r.err) { r = solveSeg(m.st, a, b, n, m.Smax * 1.6, gA, gB); r.stretched = !r.err; }
     if (r.err) errs.push(`No pad arrangement on the ${m.name.toLowerCase()} clears the drainage, even with longer spans. Divert the drain or refer to R&D technical.`);
     return r;
   };
-  const edgeSide = (id, name, beam, x, P, cnt) => {
-    const m = mk(id, name, beam, [x, 0], [x, P], false);
+  // a beam running out from the house wall: first pad 1 m out (500–1,250 if a drain is in the way),
+  // a pad at the far end, or a cantilever there if a pipe is under it
+  K.wallLine = (id, name, beam, x, y0, P, cnt, geo, side, endKind = 'corner') => {
+    const m = K.mk(id, name, beam, [x, y0], [x, y0 + P], false, geo, {side, wallStart: true, kind: side === 'V' ? 'joint' : 'edge'});
     m.sup.push({t: 0, wall: true});
-    // first pad: 1 m from the house wall, 500–1,250 if a drain is in the way, further only for review
-    let first = 1000;
-    if (m.st(1000).st !== 'ok') {
-      let r = nearest(m, 1000, 500, Math.min(1250, P - 600), true);
-      if (!r) r = nearest(m, 1000, 300, P - 600, false);
+    if (P <= 1250) { // short enough to span from the wall to the end pad
+      let end = P;
+      if (m.st(P).st === 'hard') { const r = K.nearest(m, P, 500, P - 10, false); if (r) end = r.t; else errs.push(`No clear pad position near the end of the ${name.toLowerCase()}. Divert the drain or refer to R&D technical.`); }
+      m.cant = P - end; m.auto = [];
+      K.placeFree(m, [], [], () => 'int', 300, P - end + 600, 0, end);
+      m.endPad = K.addPad(m, end, m.cant ? 'cant' : endKind);
+      return m;
+    }
+    const std = Math.min(1000, P - 600);
+    let first = std;
+    if (m.st(std).st !== 'ok') {
+      let r = K.nearest(m, std, Math.min(500, std), Math.min(1250, P - 600), true);
+      if (!r) r = K.nearest(m, std, 300, P - 600, false);
       if (r) first = r.t; else errs.push(`No clear position for the first pad on the ${name.toLowerCase()}. Refer to R&D technical.`);
     }
-    // corner: if a pipe is under it, cantilever from the nearest clear pad
     let end = P;
     if (m.st(P).st === 'hard') {
-      const r = nearest(m, P, first + 600, P - 10, false);
+      const r = K.nearest(m, P, first + 600, P - 10, false);
       if (r) end = r.t; else errs.push(`No clear pad position near the ${name.toLowerCase()} corner. Divert the drain or refer to R&D technical.`);
     }
     m.cant = P - end;
-    const nInt = cnt - 2;
-    const r = solve(m, first, end, nInt, 600, 600, (P - 1000) / (nInt + 1));
-    const def = [1000]; for (let k = 1; k <= nInt; k++) def.push(1000 + (P - 1000) * k / (nInt + 1));
+    const nInt = Math.max(0, cnt - 2);
+    const r = K.solve(m, first, end, nInt, 600, 600, (P - std) / (nInt + 1));
+    const def = [std]; for (let k = 1; k <= nInt; k++) def.push(std + (P - std) * k / (nInt + 1));
     m.auto = [first, ...(r.ts || [])];
-    placeFree(m, m.auto.slice(), def, i => i ? "int" : "first", 300, P - end + 600, 0, end);
-    addPad(m, end, m.cant ? 'cant' : 'corner');
+    K.placeFree(m, m.auto.slice(), def, i => i ? 'int' : 'first', 300, P - end + 600, 0, end);
+    m.endPad = K.addPad(m, end, m.cant ? 'cant' : endKind);
     return m;
   };
-  const Lm = edgeSide('L', 'Left edge beam', R.left, 0, L, R.counts.left);
-  const front = mk('F', 'Front edge beam', R.front, [0, L], [span, Rr], false);
-  const Rm = edgeSide('R', 'Right edge beam', R.right, span, Rr, R.counts.right);
-  {
-    let a = 0, b = front.len, n = R.counts.front;
-    if (!Lm.cant) front.sup.push({t: 0, corner: true});
-    else { const r = nearest(front, 0, 300, front.len / 2, false); if (r) { a = r.t; addPad(front, a, 'cant'); n = Math.max(0, n - 1); front.cantA = a; } }
-    if (!Rm.cant) front.sup.push({t: front.len, corner: true});
-    else { const r = nearest(front, front.len, front.len / 2, front.len - 300, false); if (r) { b = r.t; addPad(front, b, 'cant'); n = Math.max(0, n - 1); front.cantB = front.len - b; } }
-    const r = solve(front, a, b, n, 600, 600, front.len / (R.counts.front + 1));
+  // a front beam between two beams that come out from the wall (mA at its start, mB at its end)
+  K.frontEnds = (front, cnt, mA, mB, where) => {
+    let a = 0, b = front.len, n = cnt;
+    if (!mA.cant) front.sup.push({t: 0, corner: true, pad: mA.endPad});
+    else { const r = K.nearest(front, 0, 300, front.len / 2, false); if (r) { a = r.t; K.addPad(front, a, 'cant'); n = Math.max(0, n - 1); front.cantA = a; } }
+    if (!mB.cant) front.sup.push({t: front.len, corner: true, pad: mB.endPad});
+    else { const r = K.nearest(front, front.len, front.len / 2, front.len - 300, false); if (r) { b = r.t; K.addPad(front, b, 'cant'); n = Math.max(0, n - 1); front.cantB = front.len - b; } }
+    const r = K.solve(front, a, b, n, 600, 600, front.len / (cnt + 1));
     front.auto = r.ts || [];
-    placeFree(front, front.auto.slice(), r.def || [], () => 'int', a + 600, front.len - b + 600, a, b);
+    K.placeFree(front, front.auto.slice(), r.def || [], () => 'int', a + 600, front.len - b + 600, a, b);
     // cantilever clouds
-    for (const [m, cf, x] of [[Lm, front.cantA || 0, 0], [Rm, front.cantB || 0, span]]) if (m.cant) {
-      const yC = m.B[1], e = 350, dx = Math.max(cf, 300);
-      rv(x === 0 ? -e : span - dx - e, yC - m.cant - e, x === 0 ? dx + e : span + e, yC + e,
+    for (const [m, cf, atA] of [[mA, front.cantA || 0, true], [mB, front.cantB || 0, false]]) if (m.cant) {
+      const x = m.B[0], yC = m.B[1], e = 350, dx = Math.max(cf, 300);
+      K.rv(atA ? x - e : x - dx - e, yC - m.cant - e, atA ? x + dx + e : x + e, yC + e,
         'Cantilever – for specialist engineering review',
-        `Drainage under the ${x === 0 ? 'left' : 'right'}-front corner, so the corner pad is left out. The ${m.name.toLowerCase()} cantilevers ${f0(m.cant)} mm${cf ? ` and the front edge beam ${f0(cf)} mm` : ''} to the corner.`);
+        `Drainage under the ${where(m)} corner, so the corner pad is left out. The ${m.name.toLowerCase()} cantilevers ${f0(m.cant)} mm${cf ? ` and the ${front.name.toLowerCase()} ${f0(cf)} mm` : ''} to the corner.`);
     }
-  }
-  for (let k = 1; k <= R.nSplit; k++) {
-    let A, B;
-    if (geo === 'GT') {
-      const y = k * Math.max(L, Rr) / (R.nSplit + 1);
-      const xl = y <= L ? 0 : span * (y - L) / (Rr - L), xr = y <= Rr ? span : span * (y - L) / (Rr - L);
-      A = [Math.max(0, Math.min(span, xl)), y]; B = [Math.max(0, Math.min(span, xr)), y];
-    } else { const x = k * span / (R.nSplit + 1); A = [x, 0]; B = [x, fy(x)]; }
-    const m = mk('S' + k, 'Splitter beam ' + k, R.ib, A, B, true);
-    if (m.len < 300) { members.pop(); continue; }
+  };
+  K.splitter = (id, name, beam, A, B, cnt, geo, label) => {
+    const m = K.mk(id, name, beam, A, B, true, geo, {kind: 'split', label});
+    m.side = Math.abs(m.uy) > .5 ? 'V' : 'I';
+    if (m.len < 300) { members.pop(); return; }
     m.sup.push({t: 0, beam: true}, {t: m.len, beam: true});
-    const r = solve(m, 0, m.len, R.counts.splitEach, 450, 450, m.len / (R.counts.splitEach + 1));
+    const r = K.solve(m, 0, m.len, cnt, 450, 450, m.len / (cnt + 1));
     m.auto = r.ts || [];
-    placeFree(m, m.auto.slice(), r.def || [], () => 'int', 450, 450, 0, m.len);
-  }
-  // spans, bridging and over-length spans
+    K.placeFree(m, m.auto.slice(), r.def || [], () => 'int', 450, 450, 0, m.len);
+  };
+  return K;
+}
+
+// spans, over-length spans, boundaries, manholes and clashes, common to every shape
+function finishLayout(K, opts = {}) {
+  const {members, pads, errs, reviews, fnd} = K, rv = K.rv;
   for (const m of members) {
     m.sup.sort((p, q) => p.t - q.t);
     m.spans = [];
@@ -1322,7 +1403,7 @@ function layout(R) {
       m.spans.push(sp);
     }
   }
-  pads.forEach((p, i) => { p.id = (R.fnd === 'pile' ? 'S' : 'P') + (i + 1); });
+  pads.forEach((p, i) => { p.id = (fnd === 'pile' ? 'S' : 'P') + (i + 1); });
   const nm = s => s.pad ? s.pad.id : s.wall ? 'the house wall' : s.corner ? 'the corner' : 'the beam end';
   for (const m of members) for (const sp of m.spans) if (sp.over) {
     if (sp.a.pad) sp.a.pad.over = true; if (sp.b.pad) sp.b.pad.over = true;
@@ -1334,40 +1415,158 @@ function layout(R) {
   const nb = v => v === '' || v == null ? null : +v;
   const bds = {L: nb(S.bL), R: nb(S.bR), F: nb(S.bF)};
   for (const [side, v] of Object.entries(bds)) if (v !== null && v < HALF) {
-    const ps = pads.filter(p => side === 'F' ? Math.abs(p.y - fy(p.x)) < 1 : side === 'L' ? p.x < 1 : p.x > span - 1);
+    const ps = pads.filter(p => side === 'F' ? p.y + HALF > G.ymax + v + 1 : side === 'L' ? p.x - HALF < G.xmin - v - 1 : p.x + HALF > G.xmax + v + 1);
     if (!ps.length) continue;
     const xs = ps.map(p => p.x), ys = ps.map(p => p.y), e = 350;
     rv(Math.min(...xs) - e, Math.min(...ys) - e, Math.max(...xs) + e, Math.max(...ys) + e, 'Pads over boundary – for specialist engineering review',
       `The ${side === 'F' ? 'front' : side === 'L' ? 'left' : 'right'} boundary is ${f0(v)} mm away, so 450 mm pads on the frame line would cross it. Pads need offsetting inward with eccentric bearing.`);
   }
   // public manhole inside the base
-  CH.forEach((c, i) => {
-    if (c.type === 'public' && c.x > 0 && c.x < span && c.y > 0 && c.y < fy(c.x)) {
+  CH.forEach(c => {
+    if (c.type === 'public' && G.inside(c.x, c.y)) {
       const e = c.size / 2 + 250;
       rv(c.x - e, c.y - e, c.x + e, c.y + e, 'Public manhole inside base – not permitted', `${c.label} is a public manhole inside the base. Thames Water don't allow this, even with sealed covers: divert or move it.`);
     }
   });
   // anything still clashing
   pads.filter(p => p.st.st === 'hard').forEach(p => rv(p.x - 400, p.y - 400, p.x + 400, p.y + 400, `${p.id} clashes with drainage – for specialist engineering review`, `${p.id}: ${p.st.why}.`));
+  // load on each pad from every beam it carries (used where beams meet at junctions on stepped bases)
+  const react = [];
+  if (opts.reactions) {
+    const rs = new Map();
+    for (const m of members) for (const sp of m.spans) for (const end of [sp.a, sp.b]) if (end.pad) {
+      const r = rs.get(end.pad) || {p: end.pad, sls: 0, uls: 0, mem: {}};
+      const add = (fnd === 'pile' ? m.beam.wU : m.beam.wS) * sp.len / 2000;
+      r.sls += m.beam.wS * sp.len / 2000; r.uls += m.beam.wU * sp.len / 2000; r.mem[m.id] = (r.mem[m.id] || 0) + add; rs.set(end.pad, r);
+    }
+    for (const r of rs.values()) { r.over = fnd === 'pile' ? r.uls > 15 : (r.sls > 17 || r.uls > 30); react.push(r); }
+  }
   reviews.forEach((r, i) => { r.id = 'R' + (i + 1); });
-  return {members, pads, errs, reviews, fy};
+  return {members, pads, errs, reviews, fy: G.frontAt, react, K};
+}
+
+function layout(R) {
+  const span = +S.span, L = +S.left, Rr = +S.right, geo = R.geo, K = layoutKit(R.fnd);
+  const Lm = K.wallLine('L', 'Left edge beam', R.left, 0, 0, L, R.counts.left, geo, 'L');
+  const Rm = K.wallLine('R', 'Right edge beam', R.right, span, 0, Rr, R.counts.right, geo, 'R');
+  const front = K.mk('F', 'Front edge beam', R.front, [0, L], [span, Rr], false, geo, {side: 'F', kind: 'front'});
+  K.frontEnds(front, R.counts.front, Lm, Rm, m => m.id === 'L' ? 'left-front' : 'right-front');
+  for (let k = 1; k <= R.nSplit; k++) {
+    let A, B;
+    if (geo === 'GT') {
+      const y = k * Math.max(L, Rr) / (R.nSplit + 1);
+      const xl = y <= L ? 0 : span * (y - L) / (Rr - L), xr = y <= Rr ? span : span * (y - L) / (Rr - L);
+      A = [Math.max(0, Math.min(span, xl)), y]; B = [Math.max(0, Math.min(span, xr)), y];
+    } else { const x = k * span / (R.nSplit + 1); A = [x, 0]; B = [x, L + (Rr - L) * x / span]; }
+    const name = 'Splitter beam ' + k, sec = R.ib.sec.replace('RHS', ' RHS');
+    K.splitter('S' + k, name, R.ib, A, B, R.counts.splitEach, geo, `${name} ${sec} at ${f0(geo === 'GT' ? A[1] : A[0])} from ${geo === 'GT' ? 'house wall' : 'left edge'}`);
+  }
+  return finishLayout(K);
+}
+
+// ---------- stepped base ----------
+// The base is split into bays at every step. Each bay is designed by the workbook as its own base
+// (joists, edge and splitter beams). Where two bays meet, one joint beam runs out from the house
+// wall; it carries floor from both sides (and wall where it becomes the outside edge at a step),
+// so it is checked for the heavier of the edge and splitter loads. Pads where beams meet are
+// checked for the total load from every beam they carry; spacing is tightened until they pass.
+function jointBeam(cA, cB) {
+  const e = [cA.R.front, cB.R.front], ib = [cA.R.ib, cB.R.ib];
+  const wD = Math.max(...e.map(b => b.wD), ...ib.map(b => b.wD - 0.0694 + 0.106)), wL = Math.max(...e.map(b => b.wL), ...ib.map(b => b.wL));
+  return {name: 'Joint beam', sec: e[0].sec, Z: e[0].Z, I: e[0].I, wD, wL, wS: wD + wL, wU: wD * 1.35 + wL * 1.5, adequate: true};
+}
+function layoutStep(fnd, cs, extra) {
+  const K = layoutKit(fnd), B = G.bays, n = B.length, ex = id => extra[id] || 0, lines = [];
+  for (let k = 0; k <= n; k++) {
+    const adj = [B[k - 1], B[k]].filter(Boolean), x = k ? B[k - 1].x1 : B[0].x0;
+    const yA = Math.min(...adj.map(b => b.y0)), yB = Math.max(...adj.map(b => b.y0)), yC = Math.min(...adj.map(b => b.y1)), yD = Math.max(...adj.map(b => b.y1));
+    if (adj.length === 1) {
+      const c = cs[B.indexOf(adj[0])], id = k ? 'R' : 'L';
+      const m = K.wallLine(id, k ? 'Right edge beam' : 'Left edge beam', k ? c.R.right : c.R.left, x, yA, yD - yA, c.R.counts.left + ex(id), c.geo, id);
+      lines[k] = {low: m, high: m, yC: yD, yD};
+      continue;
+    }
+    const jb = jointBeam(cs[k - 1], cs[k]), id = 'J' + k, lenJ = yC - yA;
+    const Lj = ENGINE.maxSpan(jb, fnd, 'GT', false) * 1000, cnt = Math.max(2, Math.ceil((lenJ - 1000) / Lj - 1e-9) + 1) + ex(id);
+    const J = K.wallLine(id, n > 2 ? `Joint beam ${k}` : 'Joint beam', jb, x, yA, lenJ, cnt, 'GT', 'V', yC < yD - 1 ? 'step' : 'corner');
+    if (yA < yB - 1) {
+      const side = adj.find(b => b.y0 === yA);
+      K.rv(x - 450, yA - 150, x + 450, yB + 150, 'Beam along the existing house wall – for specialist engineering review',
+        `The ${J.name.toLowerCase()} runs ${f0(yB - yA)} mm beside the side wall of the existing house (bay ${B.indexOf(side) + 1} is set back), so its pads sit next to the house foundations. Check their depth; pads may need offsetting, or a bearer fixed to the wall instead.`);
+    }
+    let high = J;
+    if (yC < yD - 1) {
+      const deeper = adj.find(b => b.y1 === yD), cd = cs[B.indexOf(deeper)], sid = id + 's';
+      const Sm = K.mk(sid, n > 2 ? `Step edge beam ${k}` : 'Step edge beam', cd.R.left, [x, yC], [x, yD], false, cd.geo, {side: deeper === B[k - 1] ? 'R' : 'L', kind: 'edge'});
+      Sm.sup.push(J.cant ? {t: 0, beam: true} : {t: 0, corner: true, pad: J.endPad});
+      let end = Sm.len;
+      if (Sm.st(end).st === 'hard') { const r = K.nearest(Sm, end, Math.min(600, end - 10), end - 10, false); if (r) end = r.t; else K.errs.push(`No clear pad position near the ${Sm.name.toLowerCase()} corner. Divert the drain or refer to R&D technical.`); }
+      Sm.cant = Sm.len - end;
+      const nI = Math.max(0, Math.ceil(end / Sm.Lmax - 1e-9) - 1) + ex(sid);
+      const r = K.solve(Sm, 0, end, nI, 600, 600, end / (nI + 1));
+      Sm.auto = r.ts || [];
+      K.placeFree(Sm, Sm.auto.slice(), r.def || [], () => 'int', 600, Sm.len - end + 600, 0, end);
+      Sm.endPad = K.addPad(Sm, end, Sm.cant ? 'cant' : 'corner');
+      high = Sm;
+    }
+    lines[k] = {low: J, high, yC, yD};
+  }
+  B.forEach((b, i) => {
+    const c = cs[i], id = n > 1 ? 'F' + (i + 1) : 'F';
+    const F = K.mk(id, n > 1 ? `Front edge beam ${i + 1}` : 'Front edge beam', c.R.front, [b.x0, b.y1], [b.x1, b.y1], false, c.geo, {side: 'F', kind: 'front'});
+    const endAt = k => Math.abs(b.y1 - lines[k].yD) < 1 ? lines[k].high : lines[k].low;
+    K.frontEnds(F, c.R.counts.front + ex(id), endAt(i), endAt(i + 1), m => m.id === 'L' ? 'left-front' : m.id === 'R' ? 'right-front' : 'step');
+  });
+  B.forEach((b, i) => {
+    const c = cs[i], R = c.R, sec = R.ib.sec.replace('RHS', ' RHS');
+    for (let k = 1; k <= R.nSplit; k++) {
+      const id = 'S' + (n > 1 ? (i + 1) + '-' : '') + k, name = n > 1 ? `Splitter beam ${i + 1}.${k}` : `Splitter beam ${k}`;
+      let A, Bp, lab;
+      if (c.geo === 'GT') { const y = b.y0 + k * (b.y1 - b.y0) / (R.nSplit + 1); A = [b.x0, y]; Bp = [b.x1, y]; lab = `${name} ${sec} at ${f0(y - b.y0)} from house wall`; }
+      else { const x = b.x0 + k * (b.x1 - b.x0) / (R.nSplit + 1); A = [x, b.y0]; Bp = [x, b.y1]; lab = `${name} ${sec} at ${f0(x - b.x0)} from ${n > 1 ? `bay ${i + 1} left edge` : 'left edge'}`; }
+      K.splitter(id, name, R.ib, A, Bp, R.counts.splitEach + ex(id), c.geo, lab);
+    }
+  });
+  return finishLayout(K, {reactions: true});
+}
+function layoutStepFix(fnd, cs) {
+  const extra = {}; let lay;
+  // add a pad to the beam putting most load on each overloaded pad, until every pad passes
+  for (let it = 0; it < 12; it++) {
+    lay = layoutStep(fnd, cs, extra);
+    const over = lay.react.filter(r => r.over);
+    if (!over.length) break;
+    const bump = new Set(over.map(r => Object.entries(r.mem).sort((a, b) => b[1] - a[1])[0][0]));
+    for (const id of bump) extra[id] = (extra[id] || 0) + 1;
+  }
+  for (const r of lay.react.filter(r => r.over)) {
+    const p = r.p;
+    lay.K.rv(p.x - 400, p.y - 400, p.x + 400, p.y + 400, `${p.id} over its load limit – for specialist engineering review`,
+      `${p.id} carries ${f1(fnd === 'pile' ? r.uls : r.sls)} kN from the beams meeting there (limit ${fnd === 'pile' ? '15 kN ULS per screw' : '17 kN per pad'}).`);
+  }
+  lay.reviews.forEach((r, i) => { r.id = 'R' + (i + 1); });
+  lay.extra = extra;
+  return lay;
 }
 
 // ---------- main compute ----------
-let RES = null, DR = [], CH = [];
+let RES = null, DR = [], CH = [], G = null;
 function compute() {
+  G = shapeG();
   { const sv = surveyItems();
     DR = S.drains.map((d, i) => ({...d, name: `drain ${i + 1}`, label: `Drain ${i + 1}`, short: `D${i + 1}`})).concat(sv.dr);
     CH = S.chambers.map((c, i) => { const t = c.type === 'public' ? 'MH' : 'IC'; return {...c, name: `${t} ${i + 1}`, label: `${t} ${i + 1}`, short: `${t}${i + 1}`}; }).concat(sv.ch); }
-  const span = +S.span, L = +S.left, Rr = +S.right;
-  const out = {inputErr: null};
-  if (!(span >= 1500 && L >= 1500 && Rr >= 1500) || span > 15000 || L > 15000 || Rr > 15000) { out.inputErr = 'Enter a span and projections between 1,500 and 15,000 mm.'; return out; }
-  const geo = span >= Math.max(L, Rr) ? 'GT' : 'LT';
-  const inp = {span, left: L, right: Rr, roof: S.roof, wall: wallOf(S.wallp), wallH: +S.wallH || 0, snow: +S.snow || 0, screed: !!S.screed};
+  const out = {inputErr: null, G};
   const why = [];
   const bds = [['left', S.bL], ['right', S.bR], ['front', S.bF]].filter(b => b[1] !== '' && b[1] !== null && b[1] !== undefined);
   bds.filter(b => +b[1] < 500).forEach(b => why.push(`${f0(+b[1])} mm to the ${b[0]} boundary (under 500 mm)`));
   if (S.force) why.push('pads selected manually');
+  if (G.mode === 'step') return computeStep(out, why, bds);
+  const span = +S.span, L = +S.left, Rr = +S.right;
+  if (!(span >= 1500 && L >= 1500 && Rr >= 1500) || span > 15000 || L > 15000 || Rr > 15000) { out.inputErr = 'Enter a span and projections between 1,500 and 15,000 mm.'; return out; }
+  const geo = span >= Math.max(L, Rr) ? 'GT' : 'LT';
+  G.bays[0].geo = geo;
+  const inp = {span, left: L, right: Rr, roof: S.roof, wall: wallOf(S.wallp), wallH: +S.wallH || 0, snow: +S.snow || 0, screed: !!S.screed};
   const pile = ENGINE.calc(inp, geo, 'pile'), pad = ENGINE.calc(inp, geo, 'pad');
   let fnd = 'pile', pileLay = null;
   if (pile.ok) {
@@ -1384,6 +1583,49 @@ function compute() {
   if (R.ok) out.lay = fnd === 'pile' ? pileLay : layout(R);
   return out;
 }
+function computeStep(out, why, bds) {
+  if (G.err) { out.inputErr = G.err; return out; }
+  const inpB = b => ({span: b.x1 - b.x0, left: b.y1 - b.y0, right: b.y1 - b.y0, roof: S.roof, wall: wallOf(S.wallp), wallH: +S.wallH || 0, snow: +S.snow || 0, screed: !!S.screed});
+  G.bays.forEach(b => { const i = inpB(b); b.geo = i.span >= i.left ? 'GT' : 'LT'; });
+  const cs = {}; for (const f of ['pile', 'pad']) cs[f] = G.bays.map(b => ({geo: b.geo, R: ENGINE.calc(inpB(b), b.geo, f)}));
+  // pads a drain-free layout needs, to show how many extra the drainage costs
+  const baseCount = f => { const d = DR, c = CH; DR = []; CH = []; try { return layoutStepFix(f, cs[f]).pads.length; } finally { DR = d; CH = c; } };
+  const comb = (f, lay) => {
+    const L = cs[f], bad = L.findIndex(c => !c.R.ok);
+    if (bad >= 0) return {ok: false, fnd: f, err: `Bay ${bad + 1}: ${L[bad].R.err}`};
+    const Rs = L.map(c => c.R), multi = Rs.length > 1;
+    const checks = Rs[0].checks.map((c0, j) => { let w = c0; Rs.forEach(R => { const c = R.checks[j]; if (c.v / c.lim > w.v / w.lim) w = c; }); return {...w, k: w.k + (multi ? ' (worst bay)' : '')}; });
+    let Puls = Math.max(...Rs.map(R => R.Puls)), Psls = Math.max(...Rs.map(R => R.Psls)), bearing = Math.max(...Rs.map(R => R.bearing));
+    if (lay && lay.react.length) {
+      const mxU = Math.max(...lay.react.map(r => r.uls)), mxS = Math.max(...lay.react.map(r => r.sls)), Mj = Math.max(...Rs.map(R => R.Mj));
+      if (f === 'pile') checks.push({k: 'Max ULS load into a screw, beams meeting included', v: mxU, lim: 15, u: 'kN', ok: mxU <= 15});
+      else {
+        checks.push({k: 'Max SLS load on a pad, beams meeting included', v: mxS, lim: 17, u: 'kN', ok: mxS <= 17}, {k: 'Max ULS load into a jack, beams meeting included', v: mxU, lim: 30, u: 'kN', ok: mxU < 30});
+        bearing = Math.max(bearing, (mxS + 24 * 0.45 ** 3) / 0.45 ** 2 + Mj / (0.45 ** 3 / 6));
+        const bc = checks.find(c => /bearing/.test(c.k)); if (bc && bearing > bc.v) Object.assign(bc, {v: bearing, ok: bearing <= 100});
+      }
+      Puls = Math.max(Puls, mxU); Psls = Math.max(Psls, mxS);
+    }
+    const beams = Rs.flatMap(R => [R.fj, R.front, R.left, R.right, R.ib]);
+    return {ok: true, fnd: f, allOk: checks.every(c => c.ok) && beams.every(b => b.adequate), checks, Puls, Psls, bearing, beams, counts: {total: lay ? baseCount(f) : 0}};
+  };
+  let fnd = 'pile', pileLay = null, pile = comb('pile');
+  if (pile.ok) {
+    pileLay = layoutStepFix('pile', cs.pile); pile = comb('pile', pileLay);
+    let worst = null;
+    for (const p of pileLay.pads) { const d = footDist(p.x, p.y); if (d < 500 && (!worst || d < worst.d)) worst = {d, id: p.id}; }
+    if (worst) why.push(`drainage ${f0(worst.d)} mm from footing ${worst.id} of the screw layout (under 500 mm)`);
+  }
+  if (why.length) fnd = 'pad';
+  else if (!pile.ok || !pile.allOk) { fnd = 'pad'; why.push(pile.ok ? 'a ground screw check fails at 15 kN' : 'loads are too high for 15 kN ground screws'); }
+  else why.push((DR.length || CH.length) ? 'no boundary within 500 mm and all drainage at least 500 mm from every footing' : 'no boundary within 500 mm and no drainage');
+  let pad = comb('pad'), lay = null;
+  if (fnd === 'pad' && pad.ok) { lay = layoutStepFix('pad', cs.pad); pad = comb('pad', lay); }
+  const R = fnd === 'pile' ? pile : pad;
+  Object.assign(out, {geo: 'step', why, fnd, R, pile, pad, bds, bays: cs[fnd]});
+  if (R.ok) out.lay = fnd === 'pile' ? pileLay : lay;
+  return out;
+}
 
 // ---------- render: verdict ----------
 function renderTop(o) {
@@ -1394,7 +1636,7 @@ function renderTop(o) {
   const lay = o.lay, n = lay.pads.length, deep = lay.pads.filter(p => p.st.st === 'soft').length;
   const why = (o.fnd === 'pad' ? 'Pads because of ' : 'Screws: ') + o.why.join('; ') + (o.fnd === 'pad' && o.pile.ok && o.pile.allOk ? ` (screws would need ${o.pile.counts.total})` : '') + '.';
   const chips = [
-    `<span class="chip">${o.geo === 'GT' ? 'Span ≥ projection' : 'Span < projection'}</span>`,
+    `<span class="chip">${o.geo === 'step' ? `Stepped base, ${o.G.bays.length} bay${o.G.bays.length > 1 ? 's' : ''}` : o.geo === 'GT' ? 'Span ≥ projection' : 'Span < projection'}</span>`,
     `<span class="chip">Max <b>${f1(R.Puls)} kN</b> per ${o.fnd === 'pile' ? 'screw' : 'pad'}</span>`,
     o.fnd === 'pad' ? `<span class="chip">Bearing <b>${f0(R.bearing)} kN/m²</b></span>` : '',
     deep ? `<span class="chip">${deep} pad${deep > 1 ? 's' : ''} deepened</span>` : '',
@@ -1414,21 +1656,28 @@ function renderTables(o) {
   const R = o.R, tag = ok => ok ? '<span class="tag ok">OK</span>' : '<span class="tag bad">Fail</span>';
   $('checks').innerHTML = '<tr><th>Check</th><th>Value</th><th>Limit</th><th></th></tr>' + R.checks.map(c => `<tr><td>${c.k}</td><td class="num">${f1(c.v)} ${c.u}</td><td class="num">${c.lim} ${c.u}</td><td>${tag(c.ok)}</td></tr>`).join('');
   const lay = o.lay, mm = id => lay.members.find(m => m.id === id);
-  const rows = [['Floor joists', R.fj.sec, R.fj.D * 1000, null, R.fj.adequate, `${R.fj.D * 1000 | 0} mm span at 400 c/c`]];
   const spanList = m => m ? m.spans.filter(s => !s.wallSpan).map(s => f0(s.len)) : [];
-  for (const [b, id] of [[R.front, 'F'], [R.left, 'L'], [R.right, 'R']]) {
-    const m = mm(id), sp = spanList(m);
-    rows.push([b.name, b.sec, b.D * 1000, m && m.Lmax, b.adequate, sp.length ? sp.join(', ') : '–']);
+  let rows;
+  if (o.geo === 'step') {
+    rows = o.bays.map((c, i) => [`Floor joists, bay ${i + 1}`, c.R.fj.sec, c.R.fj.D * 1000, null, c.R.fj.adequate, `${c.R.fj.D * 1000 | 0} mm span at 400 c/c, ${c.geo === 'GT' ? 'front to back' : 'side to side'}`]);
+    for (const m of lay.members) { const sp = spanList(m); rows.push([m.name, m.sec, m.beam.D ? m.beam.D * 1000 : null, m.Lmax, m.beam.adequate !== false, sp.length ? sp.join(', ') : '–']); }
+  } else {
+    rows = [['Floor joists', R.fj.sec, R.fj.D * 1000, null, R.fj.adequate, `${R.fj.D * 1000 | 0} mm span at 400 c/c`]];
+    for (const [b, id] of [[R.front, 'F'], [R.left, 'L'], [R.right, 'R']]) {
+      const m = mm(id), sp = spanList(m);
+      rows.push([b.name, b.sec, b.D * 1000, m && m.Lmax, b.adequate, sp.length ? sp.join(', ') : '–']);
+    }
+    const sm = lay.members.filter(m => m.kind === 'split');
+    rows.push([`Splitter beam${R.nSplit === 1 ? '' : 's'} × ${R.nSplit}`, R.ib.sec, R.ib.D * 1000, sm[0] && sm[0].Lmax, R.ib.adequate, sm.map(m => spanList(m).join(', ')).join(' / ') || '–']);
   }
-  const sm = lay.members.filter(m => m.id[0] === 'S');
-  rows.push([`Splitter beam${R.nSplit === 1 ? '' : 's'} × ${R.nSplit}`, R.ib.sec, R.ib.D * 1000, sm[0] && sm[0].Lmax, R.ib.adequate, sm.map(m => spanList(m).join(', ')).join(' / ') || '–']);
-  $('members').innerHTML = '<tr><th>Member</th><th>Section</th><th>Design span</th><th>Max span</th><th>Spans on plan</th><th></th></tr>' + rows.map(r => `<tr><td>${r[0]}</td><td>${r[1].replace('RHS', ' RHS')}</td><td class="num">${f0(r[2])}</td><td class="num">${r[3] ? f0(r[3]) : '–'}</td><td>${r[5]}</td><td>${tag(r[4])}</td></tr>`).join('');
-  $('memnote').textContent = 'Design span is the spreadsheet\'s optimised length. Max span is the longest span that passes bending, deflection and the ' + (o.fnd === 'pile' ? '15 kN screw' : '17 kN pad / 30 kN jack') + ' limits; it is only used where a beam has to bridge a drain. Jack: 24 mm diameter.';
+  $('members').innerHTML = '<tr><th>Member</th><th>Section</th><th>Design span</th><th>Max span</th><th>Spans on plan</th><th></th></tr>' + rows.map(r => `<tr><td>${r[0]}</td><td>${r[1].replace('RHS', ' RHS')}</td><td class="num">${r[2] ? f0(r[2]) : '–'}</td><td class="num">${r[3] ? f0(r[3]) : '–'}</td><td>${r[5]}</td><td>${tag(r[4])}</td></tr>`).join('');
+  $('memnote').textContent = (o.geo === 'step' ? 'Stepped base: each bay is designed by the spreadsheet as its own base. The joint beam where bays meet is checked for the heavier of the edge and splitter loads, and pads where beams meet for the load from every beam they carry. ' : '') + 'Design span is the spreadsheet\'s optimised length. Max span is the longest span that passes bending, deflection and the ' + (o.fnd === 'pile' ? '15 kN screw' : '17 kN pad / 30 kN jack') + ' limits; it is only used where a beam has to bridge a drain. Jack: 24 mm diameter.';
   const hasDr = DR.length || CH.length;
   $('sched').innerHTML = '<tr><th>ID</th><th>On</th><th>X</th><th>Y</th><th>' + (o.fnd === 'pile' ? 'Type' : 'Underside') + '</th>' + (hasDr ? '<th>Clear to drainage</th>' : '') + '<th>Note</th></tr>' + lay.pads.map(p => {
     const notes = [];
     if (p.kind === 'first' && !p.moved) notes.push('1 m from house wall');
     if (p.kind === 'corner') notes.push('Corner');
+    if (p.kind === 'step') notes.push('Step corner, where the joint beam, step edge and front beam meet');
     if (p.kind === 'cant') notes.push('<span class="tag rev">Review</span> Support for corner cantilever');
     if (p.hand) notes.push('Moved by hand');
     else if (p.moved) notes.push('Moved clear of drainage');
@@ -1442,7 +1691,7 @@ function renderTables(o) {
   }).join('');
   const deepN = lay.pads.filter(p => p.st.st === 'soft').length;
   $('b-sched').textContent = `${lay.pads.length} ${o.fnd === 'pile' ? 'screws' : 'pads'}${deepN ? ` · ${deepN} deepened` : ''}`;
-  const fails = R.checks.filter(c => !c.ok).length + [R.fj, R.front, R.left, R.right, R.ib].filter(b => !b.adequate).length;
+  const fails = R.checks.filter(c => !c.ok).length + (R.beams || [R.fj, R.front, R.left, R.right, R.ib]).filter(b => !b.adequate).length;
   $('b-eng').textContent = fails ? `${fails} check${fails > 1 ? 's' : ''} fail` : 'All checks pass';
   renderTW(o);
 }
@@ -1452,7 +1701,6 @@ function renderTW(o) {
   const cnt = {};
   const add = (lvl, txt) => { cnt[lvl] = (cnt[lvl] || 0) + 1; items.push(`<li><span class="tag ${lvl === 'OK' ? 'ok' : lvl === 'Fail' ? 'bad' : lvl === 'Review' ? 'rev' : 'warn'}">${lvl}</span><span>${txt}</span></li>`); };
   if (o.inputErr) { $('tw').innerHTML = ''; $('b-tw').textContent = ''; return; }
-  const span = +S.span, L = +S.left, Rr = +S.right, poly = [[0, 0], [span, 0], [span, Rr], [0, L]];
   for (const [side, v] of o.bds) {
     if (+v < HALF) continue;
     else if (+v < 500) add('Action', `${side[0].toUpperCase() + side.slice(1)} boundary is ${f0(+v)} mm away: pads used. If a neighbour's building is within 3 m and the pads go deeper than its foundations, a Party Wall Act notice may be needed.`);
@@ -1462,12 +1710,12 @@ function renderTW(o) {
   DR.filter(d => !d.survey).forEach(d => groups.push({nm: `${d.label} (${DTYPE[d.type].toLowerCase()}, Ø${f0(d.dia)})`, type: d.type, dia: d.dia, runs: [d]}));
   for (const use of ['foul', 'surface']) { const runs = DR.filter(d => d.survey && d.use === use); if (runs.length) groups.push({nm: `Surveyed ${use} runs (${DTYPE[runs[0].type].toLowerCase()}, Ø${f0(runs[0].dia)})`, type: runs[0].type, dia: Math.max(...runs.map(r => r.dia)), runs}); }
   for (const gp of groups) {
-    const nm = gp.nm, dist = Math.min(...gp.runs.map(d => Math.max(0, segPoly(d.x1, d.y1, d.x2, d.y2, poly) - d.dia / 2)));
-    const under = gp.runs.reduce((t, d) => t + clipLen(d.x1, d.y1, d.x2, d.y2, poly), 0), maxInv = Math.max(...gp.runs.map(d => Math.max(d.i1, d.i2)));
+    const nm = gp.nm, dist = Math.min(...gp.runs.map(d => Math.max(0, polyDist(d.x1, d.y1, d.x2, d.y2) - d.dia / 2)));
+    const under = gp.runs.reduce((t, d) => t + polyClip(d.x1, d.y1, d.x2, d.y2), 0), maxInv = Math.max(...gp.runs.map(d => Math.max(d.i1, d.i2)));
     if (gp.type === 'public') {
       if (dist <= 3000) {
         add('Action', `${nm} ${gp.runs.length > 1 ? 'are' : 'is'} ${under ? 'under the base' : f0(dist) + ' mm from the base'}: Thames Water build-over agreement needed (within 3 m of a public sewer).`);
-        const sc = [gp.dia <= 150, maxInv < 2000, under <= 6000, !CH.some(c => clipLen(c.x - 1, c.y, c.x + 1, c.y, poly) > 0)];
+        const sc = [gp.dia <= 150, maxInv < 2000, under <= 6000, !CH.some(c => G.inside(c.x, c.y))];
         add(sc.every(Boolean) ? 'Action' : 'Fail', `Self-certification: Ø ${gp.dia <= 150 ? '≤' : '>'} 150 mm, invert ${maxInv < 2000 ? 'under' : 'over'} 2 m, ${f0(under)} mm built over (limit 6 m), ${sc[3] ? 'no' : 'a'} chamber inside the base. Self-certification also asks for strip or trench-fill foundations taken to invert depth, so with pads plan on a full application unless Thames Water accept them.`);
       } else add('OK', `${nm} ${gp.runs.length > 1 ? 'are' : 'is'} ${f0(dist)} mm from the base, more than 3 m: no build-over agreement needed.`);
       if (under > 6000) add('Fail', `${nm}: ${f0(under)} mm under the base. Thames Water allow 6 m unless an external manhole gives access.`);
@@ -1479,8 +1727,7 @@ function renderTW(o) {
   if (S.survey && S.survey.on && !S.survey.placed) add('Action', 'The CCTV drawing is not lined up with the base yet, so its drains are not in the design. Use the steps in the survey panel.');
   if (DR.some(d => d.survey)) add('Action', `Drain positions from the CCTV survey drawing are estimates (${esc(S.survey.name)}). Confirm the routes on site, for example with a cable avoidance tool or trial holes, before setting out.`);
   CH.forEach((c, i) => {
-    const inside = c.x > -c.size / 2 && c.x < span + c.size / 2 && c.y > -c.size / 2 && c.y < Math.max(L, Rr) + c.size / 2;
-    const dist = Math.max(0, segPoly(c.x, c.y, c.x, c.y, poly) - c.size / 2);
+    const dist = Math.max(0, polyDist(c.x, c.y, c.x, c.y) - c.size / 2), inside = G.inside(c.x, c.y) || dist === 0;
     if (c.type === 'public') {
       if (inside) add('Fail', `${c.label} is a public manhole inside the base. Thames Water don't allow manholes inside a structure, even with sealed covers: divert or move it.`);
       else if (dist < 500) add('Fail', `${c.label} is a public manhole ${f0(dist)} mm from the base. Thames Water want 500 mm unless settlement is shown not to harm it.`);
@@ -1500,7 +1747,7 @@ function renderTW(o) {
       else {
         const md = Math.min(...lay.pads.map(p => footDist(p.x, p.y)));
         add('OK', `Nearest drainage is ${f0(md)} mm from a screw footing (500 mm minimum), so screws are kept.`);
-        if (DR.some(d => d.type === 'public' && segPoly(d.x1, d.y1, d.x2, d.y2, poly) - d.dia / 2 <= 3000)) add('Action', 'Screws within 3 m of a public sewer: Thames Water\'s build-over specification only lists CFA piles (at least 1.5 m from the sewer), so confirm screws are acceptable with them as part of the build-over application.');
+        if (DR.some(d => d.type === 'public' && polyDist(d.x1, d.y1, d.x2, d.y2) - d.dia / 2 <= 3000)) add('Action', 'Screws within 3 m of a public sewer: Thames Water\'s build-over specification only lists CFA piles (at least 1.5 m from the sewer), so confirm screws are acceptable with them as part of the build-over application.');
       }
     }
     lay.reviews.forEach(r => add('Review', `<strong>${r.id}</strong> ${esc(r.title)}. ${esc(r.detail)}`));
@@ -1577,15 +1824,19 @@ function Placer(bounds, gap) {
 function renderPlan(o) {
   const svg = $('plan');
   if (o.inputErr || !o.R.ok) { svg.innerHTML = ''; $('pnotes').innerHTML = ''; return; }
-  const span = +S.span, L = +S.left, Rr = +S.right, P = Math.max(L, Rr);
+  const span = G.xmax, P = G.ymax;
   const lay = o.lay, fnd = o.fnd;
-  const fy = x => L + (Rr - L) * x / span;
+  const fy = x => G.frontAt(x);
   const nb = v => v === '' || v == null ? null : +v, bL = nb(S.bL), bR = nb(S.bR), bF = nb(S.bF);
-  let x0 = -600, x1 = span + 600, y0 = -500, y1 = P + 500;
+  const EG = d => G.edges.filter(e => e.dir === d), mid = e => [(e.a[0] + e.b[0]) / 2, (e.a[1] + e.b[1]) / 2], elen = e => Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]);
+  const outer = (d, x) => EG(d).filter(e => Math.abs(e.a[0] - x) < 1).sort((p, q) => elen(q) - elen(p))[0] || EG(d)[0];
+  const yl = mid(outer('L', G.xmin))[1], yr = mid(outer('R', G.xmax))[1];
+  const eFd = EG('F').sort((p, q) => Math.max(q.a[1], q.b[1]) - Math.max(p.a[1], p.b[1]) || elen(q) - elen(p))[0], xf = mid(eFd)[0];
+  let x0 = G.xmin - 600, x1 = span + 600, y0 = G.ymin - 500, y1 = P + 500;
   const pts = [];
   DR.forEach(d => pts.push([d.x1, d.y1], [d.x2, d.y2]));
   CH.forEach(c => pts.push([c.x - c.size / 2, c.y - c.size / 2], [c.x + c.size / 2, c.y + c.size / 2]));
-  if (bL !== null) pts.push([-bL, 0]); if (bR !== null) pts.push([span + bR, 0]); if (bF !== null) pts.push([0, P + bF]);
+  if (bL !== null) pts.push([G.xmin - bL, 0]); if (bR !== null) pts.push([span + bR, 0]); if (bF !== null) pts.push([0, P + bF]);
   if (PICK || S.fitAll) for (const v of [S.plan, S.survey]) if (v && v.show) { const bx = layerBox(v); if (PICK || v.placed) pts.push(...bx); }
   for (const [x, y] of pts) { x0 = Math.min(x0, x - 300); x1 = Math.max(x1, x + 300); y1 = Math.max(y1, y + 300); y0 = Math.min(y0, y - 300); }
   const ts = clamp(Math.max(x1 - x0, y1 - y0) / 50, 90, 260);
@@ -1595,9 +1846,8 @@ function renderPlan(o) {
     const t = ((p3[0] - p1[0]) * (p4[1] - p3[1]) - (p3[1] - p1[1]) * (p4[0] - p3[0])) / d, u = ((p3[0] - p1[0]) * (p2[1] - p1[1]) - (p3[1] - p1[1]) * (p2[0] - p1[0])) / d;
     return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? [p1[0] + t * (p2[0] - p1[0]), p1[1] + t * (p2[1] - p1[1])] : null;
   };
-  const EDG = {L: [[0, 0], [0, L]], R: [[span, 0], [span, Rr]], F: [[0, L], [span, Rr]], W: [[0, 0], [span, 0]]};
   const X = {L: [], R: [], F: [], W: []}, crossed = new Set();
-  DR.forEach((d, i) => { for (const k in EDG) { const q = inter(EDG[k][0], EDG[k][1], [d.x1, d.y1], [d.x2, d.y2]); if (q) { X[k].push(k === 'L' || k === 'R' ? q[1] : q[0]); crossed.add(i); } } });
+  DR.forEach((d, i) => { for (const e of G.edges) { const q = inter(e.a, e.b, [d.x1, d.y1], [d.x2, d.y2]); if (q) { if (X[e.dir]) X[e.dir].push(e.dir === 'L' || e.dir === 'R' ? q[1] : q[0]); crossed.add(i); } } });
   const dL = x0 - ts * 2.6, dLd = dL - ts * 2.8, dL2 = (X.L.length ? dLd : dL) - ts * 3.4;
   const dR = x1 + ts * 2.6, dRd = dR + ts * 2.8, dR2 = (X.R.length ? dRd : dR) + ts * 3.4;
   const dF = y1 + ts * 2.6, dFd = dF + ts * 2.8, dF2 = (X.F.length ? dFd : dF) + ts * 3.4;
@@ -1636,11 +1886,21 @@ function renderPlan(o) {
     }
   };
   // house wall
-  const hw = 300;
-  const hx0 = S.plan && S.plan.placed ? -300 : x0, hx1 = S.plan && S.plan.placed ? span + 300 : x1;
-  g.push(`<rect x="${hx0}" y="${-hw}" width="${hx1 - hx0}" height="${hw}" fill="url(#hatch)" fill-opacity=".8" stroke="#10223a" stroke-width="${lw * 1.5}"/>`);
-  PL.block(hx0, -hw, hx1, 0);
-  PL.add({text: 'HOUSE WALL', w: 600, pri: 0, cands: [{x: (hx0 + hx1) / 2, y: -hw - ts * .45, a: 'middle'}, {x: hx0 + ts, y: -hw - ts * .45}]});
+  const hw = 300, plPl = S.plan && S.plan.placed, hcands = [];
+  EG('W').forEach(e => {
+    let xa = Math.min(e.a[0], e.b[0]), xb = Math.max(e.a[0], e.b[0]); const yw = e.a[1];
+    if (xa <= G.xmin + 1) xa = plPl ? xa - 300 : Math.min(x0, xa - 300);
+    if (xb >= G.xmax - 1) xb = plPl ? xb + 300 : Math.max(x1, xb + 300);
+    g.push(`<rect x="${xa}" y="${yw - hw}" width="${xb - xa}" height="${hw}" fill="url(#hatch)" fill-opacity=".8" stroke="#10223a" stroke-width="${lw * 1.5}"/>`);
+    PL.block(xa, yw - hw, xb, yw);
+    hcands.push({len: xb - xa, c: [{x: (xa + xb) / 2, y: yw - hw - ts * .45, a: 'middle'}, {x: xa + ts, y: yw - hw - ts * .45}]});
+  });
+  EG('H').forEach(e => {
+    const xh = e.a[0], ya = Math.min(e.a[1], e.b[1]), yb = Math.max(e.a[1], e.b[1]), xa = e.house < 0 ? xh - hw : xh;
+    g.push(`<rect x="${xa}" y="${ya}" width="${hw}" height="${yb - ya}" fill="url(#hatch)" fill-opacity=".8" stroke="#10223a" stroke-width="${lw * 1.5}"/>`);
+    PL.block(xa, ya, xa + hw, yb);
+  });
+  PL.add({text: 'HOUSE WALL', w: 600, pri: 0, cands: hcands.sort((p, q) => q.len - p.len).flatMap(h => h.c)});
   // survey drawing underlay
   for (const v of [S.plan, S.survey]) if (v && v.show && v.img) {
     const a = v.rot * Math.PI / 180, c = Math.cos(a) * v.sc, sn = Math.sin(a) * v.sc;
@@ -1658,16 +1918,20 @@ function renderPlan(o) {
   });
   // joists
   const jl = [];
-  if (o.geo === 'GT') for (let x = 400; x < span; x += 400) jl.push(`M${x} 0V${fy(x)}`);
-  else for (let y = 400; y < P; y += 400) { const xa = y > L ? span * (y - L) / (Rr - L) : 0, xb = y > Rr ? span * (y - L) / (Rr - L) : span; if (xb > xa) jl.push(`M${xa} ${y}H${xb}`); }
+  if (G.mode === 'rect') {
+    const L = G.bays[0].yl, Rr = G.bays[0].yr;
+    if (o.geo === 'GT') for (let x = 400; x < span; x += 400) jl.push(`M${x} 0V${fy(x)}`);
+    else for (let y = 400; y < P; y += 400) { const xa = y > L ? span * (y - L) / (Rr - L) : 0, xb = y > Rr ? span * (y - L) / (Rr - L) : span; if (xb > xa) jl.push(`M${xa} ${y}H${xb}`); }
+  } else for (const b of G.bays) {
+    if (b.geo === 'GT') for (let x = b.x0 + 400; x < b.x1 - 40; x += 400) jl.push(`M${x} ${b.y0}V${b.y1}`);
+    else for (let y = b.y0 + 400; y < b.y1 - 40; y += 400) jl.push(`M${b.x0} ${y}H${b.x1}`);
+  }
   g.push(`<path d="${jl.join('')}" stroke="#aab6c4" stroke-width="${lw * .8}" fill="none"/>`);
   // frame
   const ew = 80;
-  g.push(`<path d="M0 0H${span}" stroke="#10223a" stroke-width="${ew / 2}"/>`);
-  g.push(`<path d="M0 0V${L}L${span} ${Rr}V0" stroke="#3d4f66" stroke-width="${ew}" fill="none"/>`);
-  PL.seg(0, 0, span, 0, ew); PL.seg(0, 0, 0, L, ew); PL.seg(0, L, span, Rr, ew); PL.seg(span, Rr, span, 0, ew);
-  const splits = lay.members.filter(m => m.id[0] === 'S');
-  splits.forEach(m => { g.push(`<line x1="${m.A[0]}" y1="${m.A[1]}" x2="${m.B[0]}" y2="${m.B[1]}" stroke="#3d4f66" stroke-width="${ew}"/>`); PL.seg(m.A[0], m.A[1], m.B[0], m.B[1], ew); });
+  EG('W').forEach(e => { g.push(`<line x1="${e.a[0]}" y1="${e.a[1]}" x2="${e.b[0]}" y2="${e.b[1]}" stroke="#10223a" stroke-width="${ew / 2}"/>`); PL.seg(e.a[0], e.a[1], e.b[0], e.b[1], ew); });
+  const splits = lay.members.filter(m => m.kind === 'split');
+  lay.members.forEach(m => { g.push(`<line x1="${m.A[0]}" y1="${m.A[1]}" x2="${m.B[0]}" y2="${m.B[1]}" stroke="#3d4f66" stroke-width="${ew}"${m.kind === 'split' ? '' : ' stroke-linecap="square"'}/>`); PL.seg(m.A[0], m.A[1], m.B[0], m.B[1], ew); });
   // drains and chambers
   DR.forEach((d, i) => {
     g.push(`<line x1="${d.x1}" y1="${d.y1}" x2="${d.x2}" y2="${d.y2}" stroke="${d.survey && d.use === 'foul' ? '#c92a2a' : BLUE}" stroke-width="${d.dia}" opacity=".85"/>`);
@@ -1679,9 +1943,9 @@ function renderPlan(o) {
     PL.block(c.x - c.size / 2, c.y - c.size / 2, c.x + c.size / 2, c.y + c.size / 2);
   });
   // boundaries
-  if (bL !== null) { const bx = -bL - ew / 2; g.push(`<line x1="${bx}" y1="${-hw}" x2="${bx}" y2="${y1}" stroke="${BC}" stroke-width="${lw * 2}" stroke-dasharray="${ts} ${ts * .5}"/><line x1="${bx}" y1="${P * .5}" x2="${-ew / 2}" y2="${P * .5}" stroke="${BC}" stroke-width="${lw}"/>`); PL.seg(bx, -hw, bx, y1, lw * 2); }
-  if (bR !== null) { const bx = span + bR + ew / 2; g.push(`<line x1="${bx}" y1="${-hw}" x2="${bx}" y2="${y1}" stroke="${BC}" stroke-width="${lw * 2}" stroke-dasharray="${ts} ${ts * .5}"/><line x1="${span + ew / 2}" y1="${P * .5}" x2="${bx}" y2="${P * .5}" stroke="${BC}" stroke-width="${lw}"/>`); PL.seg(bx, -hw, bx, y1, lw * 2); }
-  if (bF !== null) { const by = P + bF + ew / 2; g.push(`<line x1="${x0}" y1="${by}" x2="${x1}" y2="${by}" stroke="${BC}" stroke-width="${lw * 2}" stroke-dasharray="${ts} ${ts * .5}"/><line x1="${span * .5}" y1="${fy(span * .5) + ew / 2}" x2="${span * .5}" y2="${by}" stroke="${BC}" stroke-width="${lw}"/>`); PL.seg(x0, by, x1, by, lw * 2); }
+  if (bL !== null) { const bx = G.xmin - bL - ew / 2; g.push(`<line x1="${bx}" y1="${G.ymin - hw}" x2="${bx}" y2="${y1}" stroke="${BC}" stroke-width="${lw * 2}" stroke-dasharray="${ts} ${ts * .5}"/><line x1="${bx}" y1="${yl}" x2="${G.xmin - ew / 2}" y2="${yl}" stroke="${BC}" stroke-width="${lw}"/>`); PL.seg(bx, G.ymin - hw, bx, y1, lw * 2); }
+  if (bR !== null) { const bx = span + bR + ew / 2; g.push(`<line x1="${bx}" y1="${G.ymin - hw}" x2="${bx}" y2="${y1}" stroke="${BC}" stroke-width="${lw * 2}" stroke-dasharray="${ts} ${ts * .5}"/><line x1="${span + ew / 2}" y1="${yr}" x2="${bx}" y2="${yr}" stroke="${BC}" stroke-width="${lw}"/>`); PL.seg(bx, G.ymin - hw, bx, y1, lw * 2); }
+  if (bF !== null) { const by = P + bF + ew / 2; g.push(`<line x1="${x0}" y1="${by}" x2="${x1}" y2="${by}" stroke="${BC}" stroke-width="${lw * 2}" stroke-dasharray="${ts} ${ts * .5}"/><line x1="${xf}" y1="${fy(xf) + ew / 2}" x2="${xf}" y2="${by}" stroke="${BC}" stroke-width="${lw}"/>`); PL.seg(x0, by, x1, by, lw * 2); }
   // pads (draggable)
   for (const p of lay.pads) {
     const bad = p.st.st === 'hard', deep = p.st.st === 'soft';
@@ -1693,17 +1957,18 @@ function renderPlan(o) {
   }
   // dimensions
   const byM = id => lay.pads.filter(p => p.m === id).sort((a, b) => a.t - b.t);
-  const lp = byM('L'), rp = byM('R'), fp = byM('F');
-  const endTo = (arr, v) => arr.length && Math.abs(arr[arr.length - 1] - v) > 1 ? [...arr, v] : arr;
-  chainV(endTo([0, ...lp.map(p => p.y)], L), dL, -HALF, -1);
-  chainV([0, L], dL2, X.L.length ? dLd : dL, -1);
-  chainV(endTo([0, ...rp.map(p => p.y)], Rr), dR, span + HALF, 1);
-  chainV([0, Rr], dR2, X.R.length ? dRd : dR, 1);
   const srt = a => [...new Set(a.map(v => Math.round(v)))].sort((p, q) => p - q);
-  if (X.L.length) chainV(srt([0, ...X.L]), dLd, -HALF, -1, BLUE);
-  if (X.R.length) chainV(srt([0, ...X.R]), dRd, span + HALF, 1, BLUE);
-  if (X.F.length) { const xs = srt([0, ...X.F]); chainH(xs, dFd, xs.map(x => fy(x) + HALF), 1, BLUE); }
-  if (X.W.length) chainH(srt([0, ...X.W]), dTd, -hw, -1, BLUE);
+  // x of the left / right facing frame edge at height y (the outermost if two meet there)
+  const sideX = (d, y) => { const xs = EG(d).filter(e => y >= Math.min(e.a[1], e.b[1]) - 1 && y <= Math.max(e.a[1], e.b[1]) + 1).map(e => e.a[0]); return xs.length ? (d === 'L' ? Math.min(...xs) : Math.max(...xs)) : (d === 'L' ? G.xmin : span); };
+  const ends = d => EG(d).flatMap(e => [e.a, e.b]);
+  for (const [d, dd, dd2, ddd, sg] of [['L', dL, dL2, dLd, -1], ['R', dR, dR2, dRd, 1]]) {
+    const corners = srt(ends(d).map(q => q[1])), ys = srt([...corners, ...lay.pads.filter(p => p.side === d).map(p => p.y)]);
+    chainV(ys, dd, ys.map(y => sideX(d, y) + sg * HALF), sg);
+    chainV(corners, dd2, X[d].length ? ddd : dd, sg);
+    if (X[d].length) { const yy = srt([corners[0], ...X[d]]); chainV(yy, ddd, yy.map(y => sideX(d, y) + sg * HALF), sg, BLUE); }
+  }
+  if (X.F.length) { const xs = srt([G.xmin, ...X.F]); chainH(xs, dFd, xs.map(x => fy(x) + HALF), 1, BLUE); }
+  if (X.W.length) { const xs = srt([G.xmin, ...X.W]); chainH(xs, dTd, xs.map(x => G.backAt(x) - hw), -1, BLUE); }
   // single dimensions (chambers, drains that don't cross the frame, pad clearances)
   const dimLoc = (ax, ay, bx, by, col, note, k = .74) => {
     const len = Math.hypot(bx - ax, by - ay); if (len < 30) return;
@@ -1720,38 +1985,40 @@ function renderPlan(o) {
     }
     PL.add({text: f0(len), c: col, k, w: 600, pri: 2.5, anchor: [mx, my], cands, note: `${note}: ${f0(len)} mm`});
   };
-  CH.forEach((c, i) => {
-    const nmC = c.label;
-    const xe = Math.abs(c.x) <= Math.abs(c.x - span) ? 0 : span, fyc = fy(clamp(c.x, 0, span));
-    const ye = Math.abs(c.y) <= Math.abs(c.y - fyc) ? 0 : fyc;
-    dimLoc(xe, c.y, c.x, c.y, BLUE, `${nmC} from ${xe ? 'right' : 'left'} edge`);
-    dimLoc(c.x, ye, c.x, c.y, BLUE, `${nmC} from ${ye ? 'front' : 'house wall'}`);
-  });
-  const poly = [[0, 0], [span, 0], [span, Rr], [0, L]];
+  // nearest frame edge straight across (x) and straight out (y) from a point
+  const EN = {L: 'left edge', R: 'right edge', F: 'front', W: 'house wall', H: 'house wall'};
+  const nearH = (x, y) => { let b = null; for (const e of G.edges) if (Math.abs(e.a[0] - e.b[0]) < 1 && y >= Math.min(e.a[1], e.b[1]) - 1 && y <= Math.max(e.a[1], e.b[1]) + 1) { const d = Math.abs(e.a[0] - x); if (!b || d < b.d) b = {d, v: e.a[0], e}; } return b; };
+  const nearV = (x, y) => { let b = null; for (const e of G.edges) { const xa = Math.min(e.a[0], e.b[0]), xb = Math.max(e.a[0], e.b[0]); if (xb - xa < 1 || x < xa - 1 || x > xb + 1) continue; const yy = e.a[1] + (e.b[1] - e.a[1]) * (x - e.a[0]) / (e.b[0] - e.a[0]), d = Math.abs(yy - y); if (!b || d < b.d) b = {d, v: yy, e}; } return b; };
+  const locDims = (x, y, what) => {
+    const h = nearH(x, y), v = nearV(x, y);
+    if (h) dimLoc(h.v, y, x, y, BLUE, `${what} from ${EN[h.e.dir]}`);
+    if (v) dimLoc(x, v.v, x, y, BLUE, `${what} from ${EN[v.e.dir]}`);
+  };
+  CH.forEach(c => locDims(c.x, c.y, c.label));
+  const poly = G.poly;
   DR.forEach((d, i) => {
     if (d.survey) return;
-    const ins = (x, y) => x > 0 && x < span && y > 0 && y < fy(x);
-    for (const [x, y] of [[d.x1, d.y1], [d.x2, d.y2]]) if (ins(x, y)) {
-      const xe = x <= span - x ? 0 : span, ye = y <= fy(x) - y ? 0 : fy(x);
-      dimLoc(xe, y, x, y, BLUE, `${d.label} end from ${xe ? 'right' : 'left'} edge`); dimLoc(x, ye, x, y, BLUE, `${d.label} end from ${ye ? 'front' : 'house wall'}`);
-    }
+    const ins = (x, y) => G.inside(x, y);
+    for (const [x, y] of [[d.x1, d.y1], [d.x2, d.y2]]) if (ins(x, y)) locDims(x, y, `${d.label} end`);
     if (crossed.has(i) || ins(d.x1, d.y1) || ins(d.x2, d.y2)) return;
     // clear distance from the frame to the pipe face
     let best = null;
-    for (let k = 0; k < 4; k++) {
-      const pa = poly[k], pb = poly[(k + 1) % 4];
+    for (let k = 0; k < poly.length; k++) {
+      const pa = poly[k], pb = poly[(k + 1) % poly.length];
       for (const [px, py] of [pa, pb]) { const r = ptSeg(px, py, d.x1, d.y1, d.x2, d.y2); const q = [d.x1 + (d.x2 - d.x1) * r.t, d.y1 + (d.y2 - d.y1) * r.t]; if (!best || r.d < best.d) best = {d: r.d, f: [px, py], q}; }
       for (const [qx, qy] of [[d.x1, d.y1], [d.x2, d.y2]]) { const r = ptSeg(qx, qy, pa[0], pa[1], pb[0], pb[1]); const f = [pa[0] + (pb[0] - pa[0]) * r.t, pa[1] + (pb[1] - pa[1]) * r.t]; if (!best || r.d < best.d) best = {d: r.d, f, q: [qx, qy]}; }
     }
     if (best && best.d < 6000) { const ux = (best.f[0] - best.q[0]) / best.d, uy = (best.f[1] - best.q[1]) / best.d; dimLoc(best.f[0], best.f[1], best.q[0] + ux * d.dia / 2, best.q[1] + uy * d.dia / 2, BLUE, `Base to ${d.name}`); }
   });
-  const fx = [0, ...fp.map(p => p.x), span];
+  const fx = srt([...ends('F').map(q => q[0]), ...lay.pads.filter(p => p.side === 'F').map(p => p.x)]);
   chainH(fx, dF, fx.map(x => fy(x) + HALF), 1);
-  chainH([0, span], dT, -hw, -1);
-  splits.forEach(m => {
-    const sp = byM(m.id);
-    if (o.geo === 'GT') chainH([m.A[0], ...sp.map(p => p.x), m.B[0]], m.A[1] - ts * 1.5, m.A[1] - ew / 2, -1);
-    else chainV([0, ...sp.map(p => p.y), m.B[1]], m.A[0] + ts * 1.5, m.A[0] + ew / 2, 1);
+  const tx = srt([G.xmin, span, ...(G.mode === 'step' ? G.bays.map(b => b.x1) : [])]);
+  chainH(tx, dT, tx.map(x => G.backAt(x) - hw), -1);
+  lay.members.filter(m => m.kind === 'split' || m.kind === 'joint').forEach(m => {
+    const sp = byM(m.id).filter(p => p.side === m.side || m.kind === 'split');
+    const hE = EG('H').find(e => Math.abs(e.a[0] - m.A[0]) < 1), sg = hE && hE.house > 0 ? -1 : 1;
+    if (Math.abs(m.uy) < .5) chainH([m.A[0], ...sp.map(p => p.x), m.B[0]], m.A[1] - ts * 1.5, m.A[1] - ew / 2, -1);
+    else chainV([m.A[1], ...sp.map(p => p.y), m.B[1]], m.A[0] + sg * ts * 1.5, m.A[0] + sg * ew / 2, sg);
   });
   // pad IDs (and deepening)
   for (const p of lay.pads) {
@@ -1766,7 +2033,7 @@ function renderPlan(o) {
       br: {x: p.x + o2 * .8, y: p.y + o2 + ts * .6}, bl: {x: p.x - o2 * .8, y: p.y + o2 + ts * .6, a: 'end'},
       tr: {x: p.x + o2 * .8, y: p.y - o2 * .8}, tl: {x: p.x - o2 * .8, y: p.y - o2 * .8, a: 'end'}
     };
-    const order = p.m === 'L' ? 'r l tr br t b tl bl' : p.m === 'R' ? 'l r tl bl t b tr br' : p.m === 'F' ? 't b tr tl r l br bl' : 'b t br bl tr tl r l';
+    const order = p.side === 'L' || p.side === 'V' ? 'r l tr br t b tl bl' : p.side === 'R' ? 'l r tl bl t b tr br' : p.side === 'F' ? 't b tr tl r l br bl' : 'b t br bl tr tl r l';
     const far = order.split(' ').map(k => around[k]).map(c => ({...c, x: p.x + (c.x - p.x) * 1.9, y: p.y + (c.y - p.y) * 1.6}));
     PL.add({parts: full || parts, alts: full ? [parts] : [], w: 600, k: .9, pri: 2, anchor: [p.x, p.y], cands: order.split(' ').map(k => around[k]).concat(far), note: `${p.id}${p.st.st === 'soft' ? ` deepened to ${f0(p.st.depth)} mm` : ''}${clr ? `, ${f0(clr.c)} mm clear of ${clr.name}` : ''}`});
   }
@@ -1793,19 +2060,19 @@ function renderPlan(o) {
   });
   const bLab = (x, ylist, rot, a) => ylist.map(y => ({x, y, r: rot, a}));
   if (bL !== null) {
-    const bx = -bL - ew / 2;
+    const bx = G.xmin - bL - ew / 2;
     PL.add({text: 'BOUNDARY', c: BC, w: 600, k: .8, pri: 4, alts: ['BDY'], note: 'Left boundary', cands: bLab(bx - ts * .45, [y1 - ts, P * .2, P * .8, P * .5, P * .35, P * .65], -90, 'end').concat(bLab(bx + ts * 1.15, [y1 - ts, P * .2, P * .8], -90, 'end'))});
-    PL.add({text: f0(bL), c: BC, k: .8, pri: 3, anchor: [bx, P * .5], cands: [{x: bx + bL / 2 + ew / 4, y: P * .5 - ts * .3, a: 'middle'}, {x: bx + bL / 2, y: P * .5 + ts * 1.0, a: 'middle'}, {x: bx - ts * .3, y: P * .5 + ts * .3, a: 'end'}], note: `Left boundary ${f0(bL)} mm from base`});
+    PL.add({text: f0(bL), c: BC, k: .8, pri: 3, anchor: [bx, yl], cands: [{x: bx + bL / 2 + ew / 4, y: yl - ts * .3, a: 'middle'}, {x: bx + bL / 2, y: yl + ts * 1.0, a: 'middle'}, {x: bx - ts * .3, y: yl + ts * .3, a: 'end'}], note: `Left boundary ${f0(bL)} mm from base`});
   }
   if (bR !== null) {
     const bx = span + bR + ew / 2;
     PL.add({text: 'BOUNDARY', c: BC, w: 600, k: .8, pri: 4, alts: ['BDY'], note: 'Right boundary', cands: bLab(bx + ts * 1.15, [y1 - ts, P * .2, P * .8, P * .5, P * .35, P * .65], -90, 'end').concat(bLab(bx - ts * .45, [y1 - ts, P * .2, P * .8], -90, 'end'))});
-    PL.add({text: f0(bR), c: BC, k: .8, pri: 3, anchor: [bx, P * .5], cands: [{x: span + ew / 2 + bR / 2, y: P * .5 - ts * .3, a: 'middle'}, {x: span + ew / 2 + bR / 2, y: P * .5 + ts * 1.0, a: 'middle'}, {x: bx + ts * .3, y: P * .5 + ts * .3}], note: `Right boundary ${f0(bR)} mm from base`});
+    PL.add({text: f0(bR), c: BC, k: .8, pri: 3, anchor: [bx, yr], cands: [{x: span + ew / 2 + bR / 2, y: yr - ts * .3, a: 'middle'}, {x: span + ew / 2 + bR / 2, y: yr + ts * 1.0, a: 'middle'}, {x: bx + ts * .3, y: yr + ts * .3}], note: `Right boundary ${f0(bR)} mm from base`});
   }
   if (bF !== null) {
     const by = P + bF + ew / 2;
     PL.add({text: 'BOUNDARY', c: BC, w: 600, k: .8, pri: 4, alts: ['BDY'], note: 'Front boundary', cands: [{x: x1 - ts * .3, y: by - ts * .45, a: 'end'}, {x: x0 + ts * .3, y: by - ts * .45}, {x: x1 - ts * .3, y: by + ts * 1.15, a: 'end'}, {x: x0 + ts * .3, y: by + ts * 1.15}, {x: (x0 + x1) / 2, y: by + ts * 1.15, a: 'middle'}]});
-    PL.add({text: f0(P + bF - fy(span * .5)), c: BC, k: .8, pri: 3, anchor: [span * .5, by], cands: [.5, .25, .75].flatMap(f => [{x: span * .5 + ts * .3, y: (fy(span * .5) + by) / 2 + ts * .3 + (f - .5) * ts * 4}, {x: span * .5 - ts * .3, y: (fy(span * .5) + by) / 2 + ts * .3 + (f - .5) * ts * 4, a: 'end'}]), note: `Front boundary ${f0(bF)} mm from base`});
+    PL.add({text: f0(P + bF - fy(xf)), c: BC, k: .8, pri: 3, anchor: [xf, by], cands: [.5, .25, .75].flatMap(f => [{x: xf + ts * .3, y: (fy(xf) + by) / 2 + ts * .3 + (f - .5) * ts * 4}, {x: xf - ts * .3, y: (fy(xf) + by) / 2 + ts * .3 + (f - .5) * ts * 4, a: 'end'}]), note: `Front boundary ${f0(bF)} mm from base`});
   }
   // bridging notes
   lay.members.forEach(m => m.spans.filter(s => s.crosses.length).forEach(s => {
@@ -1819,23 +2086,31 @@ function renderPlan(o) {
       note: `${m.name} bridges ${s.crosses.join(', ')}: ${f0(s.len)} mm span, ${f0(m.Lmax)} mm max`});
   }));
   // member labels
-  const fm = lay.members.find(m => m.id === 'F');
-  PL.add({text: `Front edge beam ${o.R.front.sec.replace('RHS', ' RHS')}`, alts: [o.R.front.sec.replace('RHS', ' RHS')], w: 600, k: .78, pri: 7, note: `Front edge beam ${o.R.front.sec.replace('RHS', ' RHS')}`, cands: [.5, .3, .7, .2, .8, .1, .9].flatMap(f => { const [ax, ay] = fm.at(fm.len * f); return [{x: ax, y: up(ay), a: 'middle'}, {x: ax, y: dn(ay), a: 'middle'}, {x: ax, y: dn(ay) + ts * 1.15, a: 'middle'}, {x: ax, y: up(ay) - ts * 1.1, a: 'middle'}]; })});
+  lay.members.filter(m => m.kind === 'front').forEach(fm => {
+    const sec = fm.sec.replace('RHS', ' RHS'), short = fm.name.replace('Front edge beam', 'Front');
+    PL.add({text: `${fm.name} ${sec}`, alts: [`${short} ${sec}`, sec], w: 600, k: .78, pri: 7, note: `${fm.name} ${sec}`, cands: [.5, .3, .7, .2, .8, .1, .9].flatMap(f => { const [ax, ay] = fm.at(fm.len * f); return [{x: ax, y: up(ay), a: 'middle'}, {x: ax, y: dn(ay), a: 'middle'}, {x: ax, y: dn(ay) + ts * 1.15, a: 'middle'}, {x: ax, y: up(ay) - ts * 1.1, a: 'middle'}]; })});
+  });
+  lay.members.filter(m => m.kind === 'joint').forEach(m => {
+    const lab = `${m.name} ${m.sec.replace('RHS', ' RHS')}`, cands = [];
+    for (const f of [.5, .3, .7, .2, .8]) { const [ax, ay] = m.at(m.len * f); cands.push({x: ax - 40 - ts * .2 - .26 * ts * .74, y: ay, r: -90, a: 'middle'}, {x: ax + 40 + ts * .2 + .86 * ts * .74, y: ay, r: -90, a: 'middle'}); }
+    PL.add({text: lab, alts: [m.name, 'Joint'], w: 600, k: .74, pri: 7, cands, note: lab});
+  });
   splits.forEach(m => {
-    const lab = `${m.name} ${o.R.ib.sec.replace('RHS', ' RHS')} at ${f0(o.geo === 'GT' ? m.A[1] : m.A[0])} from ${o.geo === 'GT' ? 'house wall' : 'left edge'}`;
+    const lab = m.label;
     const cands = [];
     for (const f of [.5, .25, .75, .15, .85]) {
       const [ax, ay] = m.at(m.len * f);
-      if (o.geo === 'GT') cands.push({x: ax, y: dn(ay, .74), a: 'middle'}, {x: ax, y: up(ay, .74), a: 'middle'});
+      if (Math.abs(m.uy) < .5) cands.push({x: ax, y: dn(ay, .74), a: 'middle'}, {x: ax, y: up(ay, .74), a: 'middle'});
       else cands.push({x: ax - 40 - ts * .2 - .26 * ts * .74, y: ay, r: -90, a: 'middle'}, {x: ax + 40 + ts * .2 + .86 * ts * .74, y: ay, r: -90, a: 'middle'});
     }
-    PL.add({text: lab, alts: [`${m.name.replace(' beam', '')} ${o.R.ib.sec.replace('RHS', ' RHS')}`, `Splitter ${m.id.slice(1)}`], w: 600, k: .74, pri: 7, cands, note: lab});
+    PL.add({text: lab, alts: [`${m.name.replace(' beam', '')} ${m.sec.replace('RHS', ' RHS')}`, m.name.replace(' beam', '')], w: 600, k: .74, pri: 7, cands, note: lab});
   });
-  const jtxt = `Floor joists 80x40x3 RHS at 400 c/c, spanning ${o.geo === 'GT' ? 'front to back' : 'side to side'}`;
+  const geos = [...new Set(G.bays.map(b => b.geo))];
+  const jtxt = `Floor joists 80x40x3 RHS at 400 c/c, spanning ${geos.length > 1 ? 'as drawn in each bay' : geos[0] === 'GT' ? 'front to back' : 'side to side'}`;
   const jc = [];
-  for (const fy0 of [.18, .5, .82, .35, .65]) for (const fx0 of [.5, .3, .7]) jc.push({x: span * fx0, y: Math.min(L, Rr) * fy0, a: 'middle'});
+  for (const fy0 of [.18, .5, .82, .35, .65]) for (const b of [...G.bays].sort((p, q) => (q.x1 - q.x0) - (p.x1 - p.x0))) for (const fx0 of [.5, .3, .7]) jc.push({x: b.x0 + (b.x1 - b.x0) * fx0, y: b.y0 + (b.yf - b.y0) * fy0, a: 'middle'});
   PL.add({text: jtxt, alts: ['Joists 80x40x3 RHS at 400 c/c', 'Joists at 400 c/c'], c: '#53647a', k: .72, pri: 8, cands: jc, note: jtxt});
-  PL.add({text: 'Wall support / bearer', k: .72, pri: 8, cands: [{x: ts * .6, y: ts * 1.3}, {x: span - ts * .6, y: ts * 1.3, a: 'end'}, {x: span / 2, y: ts * 1.3, a: 'middle'}], note: 'Wall support / bearer along the house wall'});
+  PL.add({text: 'Wall support / bearer', k: .72, pri: 8, cands: EG('W').flatMap(e => { const xa = Math.min(e.a[0], e.b[0]), xb = Math.max(e.a[0], e.b[0]), yw = e.a[1]; return [{x: xa + ts * .6, y: yw + ts * 1.3}, {x: xb - ts * .6, y: yw + ts * 1.3, a: 'end'}, {x: (xa + xb) / 2, y: yw + ts * 1.3, a: 'middle'}]; }), note: 'Wall support / bearer along the house wall'});
   // specialist review clouds
   const cloud = (x0, y0, x1, y1, b) => {
     let d = `M${x0} ${y0}`;
@@ -2025,6 +2300,7 @@ $('form').addEventListener('input', e => {
   if (e.target.id === 'svFile') { const f = e.target.files && e.target.files[0]; if (f) loadSurvey(f); e.target.value = ''; return; }
   if (e.target.id === 'plFile') { const f = e.target.files && e.target.files[0]; if (f) loadPlan(f); e.target.value = ''; return; }
   if (e.target.closest('#svPanel') || e.target.closest('#plPanel')) { svInput(e.target); return; }
+  if (e.target.dataset.bf) { const i = +e.target.closest('.bay').dataset.b; S.bays[i][e.target.dataset.bf] = +e.target.value || 0; run(); return; }
   const it = e.target.closest('.item');
   if (it && e.target.dataset.f) {
     const arr = it.dataset.d !== undefined ? S.drains : S.chambers, idx = +(it.dataset.d ?? it.dataset.c), f = e.target.dataset.f;
@@ -2039,9 +2315,11 @@ $('form').addEventListener('click', e => {
   if (b.dataset.pl) { plButton(b.dataset.pl); return; }
   if (b.dataset.sv) { svButton(b.dataset.sv); return; }
   if (b.dataset.p !== undefined) { S = structuredClone(PRESETS[+b.dataset.p][1]); S.ov = {}; toForm(); run(); }
+  if (b.id === 'addBay') { const l = S.bays[S.bays.length - 1]; S.bays.push({w: 2000, p: l ? l.p : 3000, s: 0}); drawBays(); run(); return; }
+  if (b.dataset.delbay !== undefined) { S.bays.splice(+b.dataset.delbay, 1); drawBays(); run(); return; }
   if (b.dataset.del) { const k = b.dataset.del; (k[0] === 'd' ? S.drains : S.chambers).splice(+k.slice(1), 1); drawItems(); run(); }
-  if (b.id === 'addDrain') { S.drains.push({type: 'private', dia: 100, x1: -1000, y1: Math.round(+S.left / 2 / 10) * 10, x2: +S.span + 1000, y2: Math.round(+S.left / 2 / 10) * 10, i1: 600, i2: 700}); drawItems(); run(); }
-  if (b.id === 'addCh') { S.chambers.push({type: 'private', x: Math.round(+S.span / 2), y: +S.left + 1000, size: 450, depth: 600}); drawItems(); run(); }
+  if (b.id === 'addDrain') { S.drains.push({type: 'private', dia: 100, x1: -1000, y1: Math.round(baseP() / 2 / 10) * 10, x2: baseW() + 1000, y2: Math.round(baseP() / 2 / 10) * 10, i1: 600, i2: 700}); drawItems(); run(); }
+  if (b.id === 'addCh') { S.chambers.push({type: 'private', x: Math.round(baseW() / 2), y: baseP() + 1000, size: 450, depth: 600}); drawItems(); run(); }
 });
 function svInput(t) {
   if (t.closest('#plPanel')) { plInput(t); return; }
@@ -2105,7 +2383,7 @@ svg.addEventListener('pointermove', ev => {
     const prev = i ? free[i - 1] : m.fa, next = i < n - 1 ? free[i + 1] : m.fb;
     const T = [];
     if (m.auto && m.auto[i] != null) T.push({t: m.auto[i], why: 'standard position'});
-    if ((m.id === 'L' || m.id === 'R') && i === 0) T.push({t: 1000, why: '1 m from house wall'});
+    if (m.wallStart && i === 0) T.push({t: 1000, why: '1 m from house wall'});
     else T.push({t: (prev + next) / 2, why: 'equal spans'});
     for (let k = 1; k <= n; k++) T.push({t: m.fa + (m.fb - m.fa) * k / (n + 1), why: 'even spacing'});
     T.push({t: prev + m.Smax, why: 'maximum span'}, {t: next - m.Smax, why: 'maximum span'});
