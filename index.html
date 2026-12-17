@@ -93,7 +93,7 @@ legend{font-family:Outfit,sans-serif;font-weight:600;font-size:16px;padding:0 6p
 <p class="hint">Span runs along the house wall; projections run out from it. Dimensions are to the base frame setting-out lines.</p>
 </div>
 <div id="stepIn" style="display:grid;gap:10px" hidden>
-<p class="hint">Split the base into bays wherever the front steps, left to right as seen from the garden. Projection is from the main house wall line to the front of that bay. Set back is how far that bay's own house wall sits behind the main line, for a side return; otherwise 0. All in mm.</p>
+<p class="hint">Split the base into bays wherever the front steps, left to right as seen from the garden. Projection is from the house wall to the front of that bay. All in mm.</p>
 <div id="bays"></div>
 <div class="row"><button type="button" id="addBay">Add bay</button></div>
 </div>
@@ -399,8 +399,7 @@ const PRESETS = [
   ['4250 × 2825 UltraRoof', {...base, span: 4250, left: 2825, right: 2825, roof: 'UltraRoof', wallp: 'Hup! rendered'}],
   ['3860 × 3930 screed', {...base, span: 3860, left: 3930, right: 3930, roof: 'UltraRoof', wallp: 'Hup! brick mesh', wallH: 2100, screed: true}],
   ['3000 × 4000 light', {...base, span: 3000, left: 4000, right: 4000, roof: 'UltraRoof', wallp: 'Hup! brick mesh', wallH: 2100}],
-  ['Stepped: deeper left bay', {...base, shape: 'step', bays: [{w: 2700, p: 4100, s: 0}, {w: 2870, p: 2870, s: 0}], bR: 100, drains: [{type: 'private', dia: 100, x1: -1500, y1: 600, x2: 7000, y2: 600, i1: 600, i2: 700}]}],
-  ['Wrap-around: side return + rear', {...base, shape: 'step', bays: [{w: 2000, p: 3000, s: 3500}, {w: 4000, p: 3000, s: 0}]}]
+  ['Stepped: deeper left bay', {...base, shape: 'step', bays: [{w: 2700, p: 4100, s: 0}, {w: 2870, p: 2870, s: 0}], bR: 100, drains: [{type: 'private', dia: 100, x1: -1500, y1: 600, x2: 7000, y2: 600, i1: 600, i2: 700}]}]
 ];
 let S;
 try { S = JSON.parse(localStorage.getItem('basecalc-v1')); } catch (e) {}
@@ -423,9 +422,8 @@ function showShape() {
 function drawBays() {
   const n = S.bays.length;
   $('bays').innerHTML = S.bays.map((b, i) => `<div class="bay" data-b="${i}"><header>Bay ${i + 1}${n > 2 ? `<button type="button" data-delbay="${i}" aria-label="Remove bay ${i + 1}">Remove</button>` : ''}</header>
-  <div class="three"><div><label for="bw${i}">Width</label><input id="bw${i}" type="number" inputmode="numeric" step="10" data-bf="w" value="${+b.w}"></div>
-  <div><label for="bp${i}">Projection</label><input id="bp${i}" type="number" inputmode="numeric" step="10" data-bf="p" value="${+b.p}"></div>
-  <div><label for="bs${i}">Set back</label><input id="bs${i}" type="number" inputmode="numeric" step="10" data-bf="s" value="${+b.s || 0}"></div></div></div>`).join('');
+  <div class="two"><div><label for="bw${i}">Width</label><input id="bw${i}" type="number" inputmode="numeric" step="10" data-bf="w" value="${+b.w}"></div>
+  <div><label for="bp${i}">Projection</label><input id="bp${i}" type="number" inputmode="numeric" step="10" data-bf="p" value="${+b.p}"></div></div></div>`).join('');
   $('addBay').disabled = n >= 5;
 }
 function fromForm() {
@@ -439,7 +437,7 @@ function fromForm() {
   $('right').disabled = !!S.same;
   if (S.shape === 'step' && !(S.bays && S.bays.length >= 2)) {
     const w = Math.round((+S.span || 5000) / 20) * 10, p = +S.left || 3000;
-    S.bays = [{w, p, s: 0}, {w: (+S.span || 5000) - w, p: Math.max(1500, Math.round(p * .7 / 10) * 10), s: 0}];
+    S.bays = [{w, p}, {w: (+S.span || 5000) - w, p: Math.max(1500, Math.round(p * .7 / 10) * 10)}];
   }
   if ($('stepIn').hidden === (S.shape === 'step')) showShape();
 }
@@ -450,6 +448,7 @@ const runInfo = d => `${d.pts.length} points, ${f1(runLen(d) / 1000)} m long on 
 function normS() {
   S.drains = (S.drains || []).map(d => d.pts ? d : {...d, pts: [[+d.x1 || 0, +d.y1 || 0], [+d.x2 || 0, +d.y2 || 0]]});
   delete S.plan; delete S.survey; delete S.fitAll;
+  (S.bays || []).forEach(b => { delete b.s; });
 }
 function drawItems() {
   $('drains').innerHTML = S.drains.map((d, i) => `<div class="item" data-d="${i}"><header>Drain ${i + 1}<button type="button" data-del="d${i}">Remove</button></header>
@@ -549,7 +548,7 @@ function footDist(x, y) {
 // ---------- base shape ----------
 // A rectangle (or a trapezoid when the projections differ), or a stepped base made of bays side by side
 // along the house wall. Each bay has its own width, projection (from the main house wall line) and
-// wall set back (how far its own house wall sits behind the main line, for a side return).
+// house wall line is straight across all bays.
 const baseW = () => S.shape === 'step' ? (S.bays || []).reduce((s, b) => s + (+b.w || 0), 0) : +S.span;
 const baseP = () => S.shape === 'step' ? Math.max(0, ...(S.bays || []).map(b => +b.p || 0)) : Math.max(+S.left, +S.right);
 function shapeG() {
@@ -557,8 +556,8 @@ function shapeG() {
   let bays, mode = S.shape === 'step' ? 'step' : 'rect', err = null;
   if (mode === 'step') {
     let x = 0;
-    bays = (S.bays || []).map(b => { const o = {w: +b.w || 0, p: +b.p || 0, s: +b.s || 0}; o.x0 = x; x += o.w; o.x1 = x; o.y0 = -o.s; o.y1 = o.p; o.yf = o.p; return o; });
-    if (!bays.length || bays.some(b => b.w < 1000 || b.w > 15000 || b.p < 300 || b.p + b.s < 1500 || b.p + b.s > 15000 || b.s < 0)) err = 'Each bay needs a width of 1,000–15,000 mm, a projection of at least 300 mm and a depth (projection plus wall set back) of 1,500–15,000 mm.';
+    bays = (S.bays || []).map(b => { const o = {w: +b.w || 0, p: +b.p || 0, s: 0}; o.x0 = x; x += o.w; o.x1 = x; o.y0 = -o.s; o.y1 = o.p; o.yf = o.p; return o; });
+    if (!bays.length || bays.some(b => b.w < 1000 || b.w > 15000 || b.p < 1500 || b.p > 15000)) err = 'Each bay needs a width of 1,000–15,000 mm and a projection of 1,500–15,000 mm.';
     else {
       const B = bays, n = B.length;
       add([B[0].x0, B[0].y0], [B[0].x0, B[0].y1], 'L');
@@ -1662,7 +1661,7 @@ $('form').addEventListener('submit', e => e.preventDefault());
 $('form').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.p !== undefined) { S = structuredClone(PRESETS[+b.dataset.p][1]); S.ov = {}; toForm(); run(); }
-  if (b.id === 'addBay') { const l = S.bays[S.bays.length - 1]; S.bays.push({w: 2000, p: l ? l.p : 3000, s: 0}); drawBays(); run(); return; }
+  if (b.id === 'addBay') { const l = S.bays[S.bays.length - 1]; S.bays.push({w: 2000, p: l ? l.p : 3000}); drawBays(); run(); return; }
   if (b.dataset.delbay !== undefined) { S.bays.splice(+b.dataset.delbay, 1); drawBays(); run(); return; }
   if (b.dataset.del) { const k = b.dataset.del; (k[0] === 'd' ? S.drains : S.chambers).splice(+k.slice(1), 1); drawItems(); run(); }
   if (b.id === 'addDrain') { startDraw('drain'); $('planbox').scrollIntoView({block: 'nearest', behavior: 'smooth'}); }
