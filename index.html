@@ -31,18 +31,20 @@ label{display:block;font-size:14px;color:var(--mute);margin-bottom:4px}
 <body>
 
 <style>
-#top{background:var(--sky);color:#10223a;padding:14px 0}
-#top .bar{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between}
-#top h1{font-size:24px}#top .sub{margin:2px 0 0;font-size:14px}
-#result{background:#fff;color:#10223a;border-radius:10px;padding:10px 14px;display:grid;gap:6px;flex:1 1 420px;max-width:640px}
-#result .head{font-family:Outfit,sans-serif;font-size:20px;font-weight:600;line-height:1.2}
-#result .why{font-size:14px;color:#3d4f66;margin:0}
+#top{background:var(--sky);color:#10223a;padding:8px 0}
+#top .bar{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center;justify-content:space-between}
+#top .bar>div:first-child{flex:1 1 320px;min-width:0}#top .ttl{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#top h1{font-size:20px}#top .sub{margin:1px 0 0;font-size:13px}
+#clearBtn{min-height:34px;padding:0 14px;font-size:14px;font-weight:600;background:#fff;border-color:#fff;color:#10223a}#clearBtn:hover{background:#e7f4fc}#clearBtn.undo{background:#10223a;border-color:#10223a;color:#fff}
+#result{background:#fff;color:#10223a;border-radius:10px;padding:6px 12px;display:grid;gap:3px;flex:1 1 420px;max-width:640px}
+#result .head{font-family:Outfit,sans-serif;font-size:17px;font-weight:600;line-height:1.2}
+#result .why{font-size:13px;color:#3d4f66;margin:0}
 #result .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{font-size:13px;padding:2px 10px;border-radius:20px;background:#e7f4fc;white-space:nowrap}.chip b{font-weight:600}
 .chip.rev{background:#fce4ef;color:#a61e4d}.chip.bad{background:#ffe3e3;color:#c92a2a}
 </style>
 <header id="top"><div class="wrap bar">
-<div><h1>Base foundation calculator</h1><p class="sub">Steel base frame on adjustable jacks · pads or ground screws chosen automatically · drag pads, pipes and chambers on the plan</p></div>
+<div><div class="ttl"><h1>Base foundation calculator</h1><button type="button" id="clearBtn">Clear</button></div><p class="sub">Steel base frame on adjustable jacks · pads or ground screws chosen automatically · drag pads, pipes and chambers on the plan</p></div>
 <div id="result" aria-live="polite"></div>
 </div></header>
 
@@ -1798,6 +1800,19 @@ svg.addEventListener('pointerup', endDrag); svg.addEventListener('pointercancel'
 
 const say = t => { $('copied').textContent = t; setTimeout(() => $('copied').textContent = '', 2500); };
 $('resetPads').addEventListener('click', () => { S.ov = {}; run(); });
+// Clear: back to a blank job (standard 5,520 × 3,600 base, no drainage or boundaries); Undo for a few seconds after
+let CLEARED = null, clearT = 0;
+$('clearBtn').addEventListener('click', () => {
+  const btn = $('clearBtn');
+  if (DRAW) { DRAW = null; svg.style.cursor = ''; showDraw(); }
+  clearTimeout(clearT);
+  if (CLEARED) { S = CLEARED; CLEARED = null; btn.textContent = 'Clear'; btn.classList.remove('undo'); toForm(); run(); return; }
+  CLEARED = structuredClone(S);
+  S = {...structuredClone(base), job: '', drains: [], chambers: [], bL: '', bR: '', bF: '', ov: {}};
+  toForm(); run();
+  btn.textContent = 'Undo clear'; btn.classList.add('undo');
+  clearT = setTimeout(() => { CLEARED = null; btn.textContent = 'Clear'; btn.classList.remove('undo'); }, 8000);
+});
 $('pickX').addEventListener('click', () => endDraw(false));
 $('drawDone').addEventListener('click', () => endDraw(true));
 $('drawUndo').addEventListener('click', () => { if (DRAW && DRAW.pts.length) { DRAW.pts.pop(); showDraw(); drawOverlay(); } });
