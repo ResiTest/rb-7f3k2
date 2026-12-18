@@ -148,7 +148,7 @@ legend{font-family:Outfit,sans-serif;font-weight:600;font-size:16px;padding:0 6p
 <span><i style="background:#f08c00;transform:rotate(45deg) scale(.6)"></i>Snap point while dragging</span>
 </div></div>
 <div id="pnotes"></div>
-<div id="plantools"><button type="button" id="resetPads" hidden>Reset pad positions</button><button type="button" id="copySvg">Copy plan as SVG</button><button type="button" id="copySch">Copy pad schedule</button><span id="copied" class="hint" aria-live="polite" style="align-self:center"></span></div>
+<div id="plantools"><button type="button" id="resetPads" hidden>Reset pad positions</button><button type="button" id="shareBtn">Share link to this plan</button><button type="button" id="copySvg">Copy plan as SVG</button><button type="button" id="copySch">Copy pad schedule</button><span id="copied" class="hint" aria-live="polite" style="align-self:center"></span></div>
 </div>
 </section>
 
@@ -1835,6 +1835,40 @@ $('copySch').addEventListener('click', async () => {
   const rows = [['ID', 'Member', 'X (mm)', 'Y (mm)', 'Underside (mm)', 'Clearance note']].concat(RES.lay.pads.map(p => [p.id, p.mname, Math.round(p.x), Math.round(p.y), RES.fnd === 'pile' ? 'screw' : (p.st.depth || S.padD), p.st.why || '']));
   try { await navigator.clipboard.writeText(rows.map(r => r.join('\t')).join('\n')); say('Schedule copied – paste into Excel'); } catch (e) { say('Copy was blocked'); }
 });
+
+// ---------- share: the whole job packed into the link ----------
+const b64u = {
+  enc: u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); },
+  dec: t => { const s = atob(t.replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(s, c => c.charCodeAt(0)); }
+};
+async function packState() {
+  const raw = new TextEncoder().encode(JSON.stringify(S));
+  if (!window.CompressionStream) return 'j' + b64u.enc(raw);
+  const out = await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer();
+  return 'z' + b64u.enc(new Uint8Array(out));
+}
+async function unpackState(t) {
+  const bytes = b64u.dec(t.slice(1));
+  const txt = t[0] === 'z' ? await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text() : new TextDecoder().decode(bytes);
+  return JSON.parse(txt);
+}
+$('shareBtn').addEventListener('click', async () => {
+  const url = location.href.split('#')[0] + '#plan=' + await packState();
+  try { await navigator.clipboard.writeText(url); say(/github\.io$/.test(location.hostname) ? 'Link copied – it opens this plan for whoever you send it to' : 'Link copied. Share links open the plan from the GitHub copy of the calculator'); }
+  catch (e) { if (navigator.share) { try { await navigator.share({title: S.job || 'Base foundation plan', url}); } catch (e2) {} } else window.prompt('Copy this link', url); }
+});
+// opening a shared link: load its plan, keep it as this browser's working copy, and tidy the address
+async function loadShared() {
+  const m = location.hash.match(/^#plan=([jz][A-Za-z0-9_-]+)/);
+  if (!m) return;
+  try {
+    const st = await unpackState(m[1]);
+    if (st && st.span) { S = st; S.ov = S.ov || {}; toForm(); run(); say('Shared plan opened'); }
+  } catch (e) { say('That share link could not be read'); }
+  history.replaceState(null, '', location.pathname + location.search);
+}
+loadShared();
+window.addEventListener('hashchange', loadShared);
 
 toForm(); run();
 if (document.fonts) document.fonts.ready.then(() => run());
